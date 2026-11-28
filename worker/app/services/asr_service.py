@@ -18,6 +18,7 @@ class ASRService:
         self.model = settings.asr_model
         self.client = None
         self.whisper_asr_url = None
+        self.openai_asr_url = None
 
         # Initialize client based on provider
         if self.provider == ASRProvider.GROQ:
@@ -27,6 +28,11 @@ class ASRService:
         elif self.provider == ASRProvider.WHISPER_ASR:
             self.whisper_asr_url = settings.whisper_asr_url
             logger.info(f"Using whisper-asr-webservice at {self.whisper_asr_url}")
+        elif self.provider == ASRProvider.OPENAI:
+            self.openai_asr_url = settings.openai_asr_url.rstrip("/")
+            logger.info(
+                f"Using OpenAI-compatible ASR endpoint at {self.openai_asr_url}",
+            )
         else:
             raise ValueError(f"Unsupported ASR provider: {self.provider}")
 
@@ -135,10 +141,10 @@ class ASRService:
             else:
                 logger.info(f"Entry {entry_id}: Using auto language detection")
 
-            # Whisper ASR webservice has no inherent file limit, so skip chunking
-            if self.provider == ASRProvider.WHISPER_ASR:
+            # Self-hosted providers have no inherent file limit, so skip chunking
+            if self.provider in (ASRProvider.WHISPER_ASR, ASRProvider.OPENAI):
                 logger.info(
-                    f"Entry {entry_id}: Using whisper-asr-webservice (no chunking needed)",
+                    f"Entry {entry_id}: Using {self.provider.value} provider (no chunking needed)",
                 )
                 return await self._transcribe_single_file(
                     temp_file_path,
@@ -480,6 +486,8 @@ class ASRService:
             return self._transcribe_groq_sync(file_path, entry_id, language)
         elif self.provider == ASRProvider.WHISPER_ASR:
             return self._transcribe_whisper_asr_sync(file_path, entry_id, language)
+        elif self.provider == ASRProvider.OPENAI:
+            return self._transcribe_openai_sync(file_path, entry_id, language)
         else:
             raise ValueError(f"Unsupported ASR provider: {self.provider}")
 
@@ -631,6 +639,103 @@ class ASRService:
 
         except Exception as e:
             logger.error(f"Groq API error: {str(e)}")
+            raise
+
+    def _openai_headers(self) -> dict[str, str]:
+        """Auth headers for the OpenAI-compatible endpoint (empty when no key)."""
+        api_key = settings.openai_asr_api_key
+        return {"Authorization": f"Bearer {api_key}"} if api_key else {}
+
+    def _transcribe_openai_sync(
+        self,
+        file_path: str,
+        entry_id: str = None,
+        language: str | None = None,
+    ) -> tuple[str | None, list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
+        """Synchronous transcription against an OpenAI-compatible endpoint.
+
+        Targets POST {base}/v1/audio/transcriptions with a multipart `file`
+        field, as served by the OpenAI API and by self-hosted servers such as
+        whisper.cpp's whisper-server run with
+        --inference-path /v1/audio/transcriptions.
+        """
+        url = f"{self.openai_asr_url}/v1/audio/transcriptions"
+        try:
+            file_size = os.path.getsize(file_path)
+            logger.info(
+                f"Entry {entry_id or 'unknown'}: Sending file to {url} - "
+                f"path: {file_path}, size: {file_size} bytes",
+            )
+
+            with open(file_path, "rb") as audio_file:
+                file_name = os.path.basename(file_path)
+                files = {"file": (file_name, audio_file, "audio/mpeg")}
+                # verbose_json carries segment- and word-level timestamps.
+                data = {
+                    "model": self.model,
+                    "response_format": "verbose_json",
+                }
+                if language:
+                    data["language"] = language
+
+                response = httpx.post(
+                    url,
+                    files=files,
+                    data=data,
+                    headers=self._openai_headers(),
+                    timeout=600.0,  # Long timeout for large files
+                )
+                response.raise_for_status()
+
+                try:
+                    payload = response.json()
+                except ValueError:
+                    # Some servers fall back to plain text output.
+                    transcript = response.text.strip()
+                    logger.warning(
+                        f"Entry {entry_id or 'unknown'}: OpenAI-compatible ASR returned non-JSON output, "
+                        "word- and segment-level timestamps unavailable",
+                    )
+                    return (transcript or None), None, None
+
+                text = (payload.get("text") or "").strip() or None
+                normalized_words: list[dict[str, Any]] = []
+                normalized_segments: list[dict[str, Any]] = []
+
+                for segment in payload.get("segments") or []:
+                    seg_norm = self._normalize_segment_entry(segment)
+                    if seg_norm is not None:
+                        normalized_segments.append(seg_norm)
+                    for raw_word in segment.get("words") or []:
+                        word_norm = self._normalize_word_entry(raw_word)
+                        if word_norm is not None:
+                            normalized_words.append(word_norm)
+
+                # The OpenAI API returns words at the top level rather than
+                # nested inside segments; whisper.cpp nests them.
+                if not normalized_words:
+                    for raw_word in payload.get("words") or []:
+                        word_norm = self._normalize_word_entry(raw_word)
+                        if word_norm is not None:
+                            normalized_words.append(word_norm)
+
+                logger.info(
+                    f"Entry {entry_id or 'unknown'}: OpenAI-compatible transcription completed "
+                    f"({len(text) if text else 0} characters, {len(normalized_words)} words, "
+                    f"{len(normalized_segments)} segments)",
+                )
+                return text, (normalized_words or None), (normalized_segments or None)
+
+        except httpx.HTTPStatusError as e:
+            logger.error(
+                f"OpenAI-compatible ASR HTTP error: {e.response.status_code} - {e.response.text}",
+            )
+            raise
+        except httpx.RequestError as e:
+            logger.error(f"OpenAI-compatible ASR request error: {str(e)}")
+            raise
+        except Exception as e:
+            logger.error(f"OpenAI-compatible ASR error: {str(e)}")
             raise
 
     def _transcribe_whisper_asr_sync(
@@ -848,6 +953,28 @@ class ASRService:
                 except Exception as e:
                     logger.error(f"whisper-asr-webservice not reachable: {str(e)}")
                     provider_healthy = False
+            elif self.provider == ASRProvider.OPENAI:
+                # whisper.cpp's server exposes /health; the hosted OpenAI API and
+                # most compatible servers expose /v1/models. Either one counts.
+                provider_healthy = False
+                for path in ("/health", "/v1/models"):
+                    try:
+                        response = httpx.get(
+                            f"{self.openai_asr_url}{path}",
+                            headers=self._openai_headers(),
+                            timeout=10.0,
+                        )
+                        if response.status_code == 200:
+                            provider_healthy = True
+                            break
+                    except Exception as e:
+                        logger.debug(
+                            f"OpenAI-compatible ASR probe {path} failed: {str(e)}",
+                        )
+                if not provider_healthy:
+                    logger.error(
+                        f"OpenAI-compatible ASR endpoint not reachable at {self.openai_asr_url}",
+                    )
             else:
                 provider_healthy = False
                 logger.error(f"Unknown ASR provider: {self.provider}")
