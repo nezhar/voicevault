@@ -111,10 +111,12 @@ the API logs why it is off. See [mcp.md](./mcp.md#oauth-sign-in).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq` or `whisper_asr` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr` or `openai` |
 | `ASR_MODEL` | `whisper-large-v3-turbo` | Model name (Groq only). Options: `whisper-large-v3`, `whisper-large-v3-turbo` |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
+| `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
+| `OPENAI_ASR_API_KEY` | — | Optional bearer token for `ASR_PROVIDER=openai`; leave empty for self-hosted servers |
 
 ### Using Groq (default)
 
@@ -133,6 +135,27 @@ docker run -d -p 9000:9000 -e ASR_MODEL=base onerahmet/openai-whisper-asr-webser
 Set `ASR_PROVIDER=whisper_asr` and `WHISPER_ASR_URL=http://localhost:9000` (or `http://host.docker.internal:9000` when running VoiceVault inside Docker).
 
 No API key is required. No file size limit.
+
+### Using an OpenAI-compatible endpoint
+
+Any server exposing `POST /v1/audio/transcriptions` works, including the OpenAI API itself and
+self-hosted [whisper.cpp](https://github.com/ggml-org/whisper.cpp). whisper.cpp's `whisper-server`
+serves `/inference` by default, so rename the route at startup:
+
+```bash
+whisper-server --host 0.0.0.0 --port 8090 \
+  --model models/ggml-large-v3-turbo.bin \
+  --inference-path /v1/audio/transcriptions
+```
+
+Set `ASR_PROVIDER=openai` and `OPENAI_ASR_URL=http://localhost:8090` (or the LAN address of the
+machine running the server; use `http://host.docker.internal:8090` when the server runs on the same
+host as a Dockerised VoiceVault). `OPENAI_ASR_API_KEY` is optional and sent as a bearer token when
+set — needed for the hosted OpenAI API, not for whisper.cpp.
+
+Word- and segment-level timestamps come from `response_format=verbose_json`. Words nested inside
+segments (whisper.cpp) and words at the top level (OpenAI) are both handled. No file size limit,
+so no chunking.
 
 ## LLM Provider
 

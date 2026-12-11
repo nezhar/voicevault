@@ -10,7 +10,8 @@ class WorkerMode(str, Enum):
 class ASRProvider(str, Enum):
     GROQ = "groq"
     WHISPER_ASR = "whisper_asr"
-    # Future: OPENAI = "openai", DEEPGRAM = "deepgram"
+    OPENAI = "openai"
+    # Future: DEEPGRAM = "deepgram"
 
 
 class Settings(BaseSettings):
@@ -53,6 +54,13 @@ class Settings(BaseSettings):
 
     # Whisper ASR Webservice Configuration (only if ASR_PROVIDER=whisper_asr)
     whisper_asr_url: str = "http://localhost:9000"
+
+    # OpenAI-compatible ASR Configuration (only if ASR_PROVIDER=openai)
+    # Works with the OpenAI API itself and with self-hosted servers that expose
+    # POST /v1/audio/transcriptions, e.g. whisper.cpp's whisper-server started
+    # with --inference-path /v1/audio/transcriptions.
+    openai_asr_url: str = "http://localhost:8090"
+    openai_asr_api_key: str | None = None
 
     # API Keys (Groq Whisper transcription when ASR_PROVIDER=groq)
     groq_api_key: str | None = None
