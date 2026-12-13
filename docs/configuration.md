@@ -115,13 +115,15 @@ behind a hosted API ([remote providers](#remote-providers)).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr` or `openai` |
-| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, not used by `whisper_asr` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai` or `cohere` |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
 | `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
 | `OPENAI_ASR_API_KEY` | — | Optional bearer token for `ASR_PROVIDER=openai`; leave empty for self-hosted servers |
+| `COHERE_API_KEY` | — | Required when `ASR_PROVIDER=cohere` |
+| `COHERE_API_URL` | `https://api.cohere.com` | Cohere API base URL, e.g. for a dedicated Model Vault deployment |
 
 ### Large files
 
@@ -134,6 +136,7 @@ shifts the timestamps of each chunk back to its position in the original audio.
 | `groq` | 25 MB (`MAX_FILE_SIZE`) |
 | `whisper_asr` | none |
 | `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API |
+| `cohere` | 25 MB |
 
 `ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
 tier.
@@ -175,6 +178,16 @@ host as a Dockerised VoiceVault). Leave `OPENAI_ASR_API_KEY` empty.
 Word- and segment-level timestamps come from `response_format=verbose_json`. Words nested inside
 segments (whisper.cpp) and words at the top level (OpenAI) are both handled.
 
+#### Cohere Transcribe (open weights)
+
+Cohere publishes the Transcribe 2 weights under Apache 2.0 on Hugging Face
+([`CohereLabs/cohere-transcribe-2.0`](https://huggingface.co/CohereLabs/cohere-transcribe-2.0), and a
+450M-parameter Nano variant). The
+[`CohereLabs/cohere-transcribe-2.0-vllm`](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-vllm)
+repository has a vLLM image and server flags that serve the model behind an OpenAI-compatible
+`/v1/audio/transcriptions` API. Point the [OpenAI-compatible provider](#openai-compatible-server-whispercpp)
+at it, with `ASR_MODEL` set to the model name the server reports.
+
 ### Remote providers
 
 The audio is uploaded to the provider, which bills per minute of audio. No GPU needed.
@@ -200,6 +213,25 @@ ASR_MAX_FILE_SIZE=26214400  # the API accepts at most 25 MB per request
 
 `whisper-1` returns word and segment timestamps through `verbose_json`; check that other models
 accept `response_format=verbose_json` before switching.
+
+#### Cohere
+
+[Cohere Transcribe](https://docs.cohere.com/docs/transcribe) covers 14 languages (English, German,
+French, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Chinese, Japanese, Korean, Vietnamese,
+Arabic). Create an API key in the [Cohere dashboard](https://dashboard.cohere.com/), then:
+
+```bash
+ASR_PROVIDER=cohere
+COHERE_API_KEY=...
+ASR_MODEL=cohere-transcribe-2.0  # default; cohere-transcribe-2.0-nano is smaller and faster
+```
+
+- The entry language is sent when set; otherwise Transcribe 2 detects it (`language=auto`)
+- Transcribe 2 returns word-level timestamps; there are no segments, so subtitles are grouped from
+  the words
+- The API accepts at most 25 MB per request, so longer audio is chunked
+- `cohere-transcribe-03-2026` still works but has no timestamps and no language detection: entries
+  without a language fail with a permanent error
 
 ## LLM Provider
 
