@@ -23,6 +23,7 @@ class WhisperASRProvider(TranscriptionProvider):
         logger.info(f"Using whisper-asr-webservice at {self.base_url}")
 
     def describe(self) -> str:
+        # The model is chosen when whisper-asr-webservice starts, not per request
         return f"{self.name} at {self.base_url}"
 
     def transcribe(

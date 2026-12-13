@@ -158,6 +158,21 @@ class UploadLimitTests(TestCase):
         self.assertFalse(ASRService(provider=unlimited)._exceeds_limit(10**12))
 
 
+class ModelTests(TestCase):
+    def test_provider_default_model_when_unset(self):
+        provider = GroqProvider(make_settings(), client=object())
+        self.assertEqual(provider.model, "whisper-large-v3-turbo")
+        with patch.dict(os.environ, {"ASR_MODEL": ""}):
+            self.assertIsNone(Settings(_env_file=None).asr_model)
+
+    def test_asr_model_overrides_the_default(self):
+        provider = GroqProvider(
+            make_settings(asr_model="whisper-large-v3"),
+            client=object(),
+        )
+        self.assertEqual(provider.model, "whisper-large-v3")
+
+
 class RegistryTests(TestCase):
     def test_every_provider_value_is_registered(self):
         self.assertEqual(set(PROVIDERS), set(ASRProvider))

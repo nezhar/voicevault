@@ -24,12 +24,14 @@ class TranscriptionProvider(ABC):
 
     #: Value of ASR_PROVIDER that selects this provider
     name: str = ""
+    #: Model used when ASR_MODEL is unset; None when the provider ignores it
+    default_model: str | None = None
     #: Largest file the API accepts in one request, in bytes; None for no limit
     default_max_upload_bytes: int | None = None
 
     def __init__(self, settings: Settings):
         self.settings = settings
-        self.model = settings.asr_model
+        self.model = settings.asr_model or self.default_model
 
     @property
     def max_upload_bytes(self) -> int | None:

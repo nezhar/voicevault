@@ -25,6 +25,7 @@ class GroqProvider(TranscriptionProvider):
     """Groq's hosted Whisper models."""
 
     name = "groq"
+    default_model = "whisper-large-v3-turbo"
 
     def __init__(self, settings: Settings, client: Groq | None = None):
         super().__init__(settings)

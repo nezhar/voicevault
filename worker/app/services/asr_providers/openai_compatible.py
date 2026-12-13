@@ -20,6 +20,8 @@ class OpenAICompatibleProvider(TranscriptionProvider):
     """
 
     name = "openai"
+    # whisper.cpp ignores the model; hosted APIs need ASR_MODEL
+    default_model = "whisper-large-v3-turbo"
 
     def __init__(self, settings: Settings, http: httpx.Client | None = None):
         super().__init__(settings)

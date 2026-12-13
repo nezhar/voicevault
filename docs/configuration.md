@@ -116,7 +116,7 @@ behind a hosted API ([remote providers](#remote-providers)).
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr` or `openai` |
-| `ASR_MODEL` | `whisper-large-v3-turbo` | Model name, as the provider expects it (not used by `whisper_asr`) |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |

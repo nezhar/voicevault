@@ -52,7 +52,8 @@ class Settings(BaseSettings):
 
     # ASR Configuration
     asr_provider: ASRProvider = ASRProvider.GROQ
-    asr_model: str = "whisper-large-v3-turbo"  # Groq default
+    # Model name as the provider expects it; unset uses the provider's default
+    asr_model: str | None = None
     # Largest file sent to the provider in one request, in bytes. Longer audio is
     # split into chunks below this size. Unset uses the provider's own limit
     # (25 MB for Groq, none for self-hosted servers); 0 disables chunking.
@@ -74,7 +75,7 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
-    @field_validator("asr_max_file_size", mode="before")
+    @field_validator("asr_model", "asr_max_file_size", mode="before")
     @classmethod
     def _empty_means_unset(cls, value):
         # Docker Compose passes unset variables as empty strings
