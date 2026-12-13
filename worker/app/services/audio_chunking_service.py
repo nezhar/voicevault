@@ -8,12 +8,20 @@ from app.core.config import settings
 
 
 class AudioChunkingService:
-    """Service for splitting large audio files into chunks below the ASR provider's upload limit"""
+    """Service for splitting audio files into chunks below the ASR provider's size and duration limits"""
 
-    def __init__(self, max_chunk_size: int | None = None):
+    def __init__(
+        self,
+        max_chunk_size: int | None = None,
+        max_chunk_duration: float | None = None,
+    ):
         self.chunk_duration = settings.audio_chunk_duration  # seconds
-        # Provider upload limit in bytes; MAX_FILE_SIZE when not given
-        self.max_chunk_size = max_chunk_size or settings.max_file_size
+        # Provider upload limit in bytes; MAX_FILE_SIZE when neither limit is given
+        if max_chunk_size is None and max_chunk_duration is None:
+            max_chunk_size = settings.max_file_size
+        self.max_chunk_size = max_chunk_size
+        # Provider duration limit in seconds; None for no limit
+        self.max_chunk_duration = max_chunk_duration
 
     async def chunk_audio_file(
         self,
@@ -21,7 +29,7 @@ class AudioChunkingService:
         entry_id: str,
     ) -> tuple[bool, list[str], str | None]:
         """
-        Split an audio file into chunks that fit the provider's upload limit.
+        Split an audio file into chunks that fit the provider's size and duration limits.
 
         Args:
             input_file_path: Path to the input audio file
@@ -33,41 +41,61 @@ class AudioChunkingService:
         try:
             # First, check if the file actually needs chunking
             file_size = os.path.getsize(input_file_path)
-            if file_size <= self.max_chunk_size:
+            too_big = (
+                self.max_chunk_size is not None and file_size > self.max_chunk_size
+            )
+            duration = None
+            if too_big or self.max_chunk_duration is not None:
+                duration = await self._get_audio_duration(input_file_path)
+            too_long = (
+                self.max_chunk_duration is not None
+                and duration is not None
+                and duration > self.max_chunk_duration
+            )
+            if not too_big and not too_long:
                 logger.info(
-                    f"Entry {entry_id}: File size {file_size} bytes is within the upload limit, no chunking needed",
+                    f"Entry {entry_id}: File size {file_size} bytes is within the provider limits, no chunking needed",
                 )
                 return True, [input_file_path], None
 
-            logger.info(
-                f"Entry {entry_id}: File size {file_size} bytes exceeds the upload limit {self.max_chunk_size}, chunking required",
-            )
+            if too_big:
+                logger.info(
+                    f"Entry {entry_id}: File size {file_size} bytes exceeds the upload limit {self.max_chunk_size}, chunking required",
+                )
+            else:
+                logger.info(
+                    f"Entry {entry_id}: Audio duration exceeds the limit of {self.max_chunk_duration} seconds, chunking required",
+                )
 
             # Get audio duration to calculate optimal chunk size
-            duration = await self._get_audio_duration(input_file_path)
             if not duration:
                 return False, [], "Could not determine audio duration"
 
             logger.info(f"Entry {entry_id}: Audio duration: {duration:.2f} seconds")
 
-            # Use a conservative approach: calculate chunk duration to ensure size limits
-            # Target size should be well under the limit to account for compression variations
-            target_chunk_size = (
-                self.max_chunk_size * 0.8
-            )  # Use 80% of limit as safety margin
+            chunk_duration = self.chunk_duration
+            if self.max_chunk_size is not None:
+                # Use a conservative approach: calculate chunk duration to ensure size limits
+                # Target size should be well under the limit to account for compression variations
+                target_chunk_size = (
+                    self.max_chunk_size * 0.8
+                )  # Use 80% of limit as safety margin
 
-            # Estimate bitrate from file size and duration
-            estimated_bitrate = (file_size * 8) / duration  # bits per second
+                # Estimate bitrate from file size and duration
+                estimated_bitrate = (file_size * 8) / duration  # bits per second
 
-            # Calculate target duration based on estimated bitrate and target size
-            target_duration = (target_chunk_size * 8) / estimated_bitrate
+                # Calculate target duration based on estimated bitrate and target size
+                target_duration = (target_chunk_size * 8) / estimated_bitrate
 
-            # Use the smaller of our configured duration or calculated duration
-            chunk_duration = min(self.chunk_duration, target_duration)
+                # Use the smaller of our configured duration or calculated duration
+                chunk_duration = min(chunk_duration, target_duration)
 
             # Ensure reasonable bounds
             chunk_duration = max(chunk_duration, 30)  # At least 30 seconds
             chunk_duration = min(chunk_duration, 600)  # At most 10 minutes
+            if self.max_chunk_duration is not None:
+                # Stay below the provider's duration limit, with a 10% margin
+                chunk_duration = min(chunk_duration, self.max_chunk_duration * 0.9)
 
             num_chunks_estimate = int(duration / chunk_duration) + 1
             logger.info(
@@ -88,7 +116,7 @@ class AudioChunkingService:
             oversized_chunks = []
             for chunk_path in chunk_paths:
                 chunk_size = os.path.getsize(chunk_path)
-                if chunk_size > self.max_chunk_size:
+                if self.max_chunk_size is not None and chunk_size > self.max_chunk_size:
                     oversized_chunks.append((chunk_path, chunk_size))
 
             if oversized_chunks:

@@ -14,8 +14,9 @@ from app.services.audio_chunking_service import AudioChunkingService
 class ASRService:
     def __init__(self, provider=None):
         self.provider = provider or create_provider(settings)
-        # Files above this size are split into chunks; None sends every file whole
+        # Files above this size or duration are split into chunks; None for no limit
         self.max_upload_bytes = self.provider.max_upload_bytes
+        self.max_duration = getattr(self.provider, "max_duration_seconds", None)
 
         logger.info(
             f"ASR Service initialized with provider: {self.provider.describe()}, "
@@ -45,13 +46,19 @@ class ASRService:
         if self._audio_chunking_service is None:
             self._audio_chunking_service = AudioChunkingService(
                 max_chunk_size=self.max_upload_bytes,
+                max_chunk_duration=self.max_duration,
             )
         return self._audio_chunking_service
 
     def _describe_limit(self) -> str:
-        if self.max_upload_bytes is None:
-            return "none (no chunking)"
-        return f"{self.max_upload_bytes} bytes ({self.max_upload_bytes / (1024 * 1024):.1f} MB)"
+        limits = []
+        if self.max_upload_bytes is not None:
+            limits.append(
+                f"{self.max_upload_bytes} bytes ({self.max_upload_bytes / (1024 * 1024):.1f} MB)",
+            )
+        if self.max_duration is not None:
+            limits.append(f"{self.max_duration:.0f} seconds")
+        return ", ".join(limits) or "none (no chunking)"
 
     def _exceeds_limit(self, file_size: int) -> bool:
         return self.max_upload_bytes is not None and file_size > self.max_upload_bytes
@@ -116,7 +123,7 @@ class ASRService:
             f"Entry {entry_id}: File size: {file_size} bytes ({file_size / (1024 * 1024):.1f} MB)",
         )
         logger.info(
-            f"Entry {entry_id}: Provider upload limit: {self._describe_limit()}",
+            f"Entry {entry_id}: Provider limits: {self._describe_limit()}",
         )
 
         # Download file to temporary location
@@ -142,11 +149,22 @@ class ASRService:
             else:
                 logger.info(f"Entry {entry_id}: Using auto language detection")
 
-            if self._exceeds_limit(file_size):
+            needs_chunking = self._exceeds_limit(file_size)
+            if needs_chunking:
                 logger.info(
                     f"Entry {entry_id}: File size ({file_size}) exceeds the provider upload limit "
                     f"({self.max_upload_bytes}), using chunked transcription",
                 )
+            elif self.max_duration is not None:
+                duration = await self._probe_audio_duration(temp_file_path)
+                if duration is not None and duration > self.max_duration:
+                    logger.info(
+                        f"Entry {entry_id}: Audio duration ({duration:.0f} s) exceeds the provider "
+                        f"limit ({self.max_duration:.0f} s), using chunked transcription",
+                    )
+                    needs_chunking = True
+
+            if needs_chunking:
                 return await self._transcribe_chunked_file(
                     temp_file_path,
                     entry_id,
@@ -154,7 +172,7 @@ class ASRService:
                 )
             else:
                 logger.info(
-                    f"Entry {entry_id}: File fits the provider upload limit, using a single API call",
+                    f"Entry {entry_id}: File fits the provider limits, using a single API call",
                 )
                 return await self._transcribe_single_file(
                     temp_file_path,
@@ -278,7 +296,7 @@ class ASRService:
                 )
 
             logger.info(
-                f"Entry {entry_id}: Processing {len(chunk_paths)} chunks sequentially (multiple API calls to respect size limits)",
+                f"Entry {entry_id}: Processing {len(chunk_paths)} chunks sequentially (multiple API calls to respect the provider limits)",
             )
 
             # Each chunk's timestamps are reset to 0 by ffmpeg, so we shift by
@@ -584,8 +602,8 @@ class ASRService:
             # Check if audio conversion service is healthy (FFmpeg available)
             conversion_healthy = await self.audio_conversion_service.health_check()
 
-            # Chunking (FFmpeg) is only needed when the provider has an upload limit
-            if self.max_upload_bytes is not None:
+            # Chunking (FFmpeg) is only needed when the provider has a size or duration limit
+            if self.max_upload_bytes is not None or self.max_duration is not None:
                 chunking_healthy = await self.audio_chunking_service.health_check()
             else:
                 chunking_healthy = True

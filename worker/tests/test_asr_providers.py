@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import sys
@@ -5,7 +6,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 from loguru import logger
@@ -23,6 +24,7 @@ from app.services.asr_providers.groq import GroqProvider
 from app.services.asr_providers.openai_compatible import OpenAICompatibleProvider
 from app.services.asr_providers.whisper_asr import WhisperASRProvider
 from app.services.asr_service import ASRService
+from app.services.audio_chunking_service import AudioChunkingService
 
 MB = 1024 * 1024
 
@@ -156,6 +158,127 @@ class UploadLimitTests(TestCase):
             describe=lambda: "fake",
         )
         self.assertFalse(ASRService(provider=unlimited)._exceeds_limit(10**12))
+
+
+class DurationLimitTests(TestCase):
+    def test_provider_defaults(self):
+        self.assertIsNone(
+            GroqProvider(make_settings(), client=object()).max_duration_seconds,
+        )
+        assemblyai = make_settings(
+            asr_provider=ASRProvider.ASSEMBLYAI,
+            assemblyai_api_key="key",
+        )
+        self.assertEqual(create_provider(assemblyai).max_duration_seconds, 10 * 3600)
+        elevenlabs = make_settings(
+            asr_provider=ASRProvider.ELEVENLABS,
+            elevenlabs_api_key="key",
+        )
+        self.assertEqual(create_provider(elevenlabs).max_duration_seconds, 15 * 3600)
+
+    def test_asr_max_duration_overrides_the_provider_default(self):
+        provider = GroqProvider(make_settings(asr_max_duration=3600), client=object())
+        self.assertEqual(provider.max_duration_seconds, 3600)
+        disabled = make_settings(
+            asr_provider=ASRProvider.ASSEMBLYAI,
+            assemblyai_api_key="key",
+            asr_max_duration=0,
+        )
+        self.assertIsNone(create_provider(disabled).max_duration_seconds)
+
+    def test_empty_environment_value_means_unset(self):
+        with patch.dict(os.environ, {"ASR_MAX_DURATION": ""}):
+            self.assertIsNone(Settings(_env_file=None).asr_max_duration)
+        with patch.dict(os.environ, {"ASR_MAX_DURATION": "1800"}):
+            self.assertEqual(Settings(_env_file=None).asr_max_duration, 1800)
+
+    def service(self, max_upload_bytes=None, max_duration_seconds=3600):
+        provider = SimpleNamespace(
+            name="fake",
+            max_upload_bytes=max_upload_bytes,
+            max_duration_seconds=max_duration_seconds,
+            describe=lambda: "fake",
+            validate_request=lambda language: None,
+        )
+        service = ASRService(provider=provider)
+        service._s3_service = SimpleNamespace(
+            file_exists=lambda key: True,
+            get_file_info=lambda key: {"size": MB},
+            create_temp_download=lambda key: "/tmp/audio.mp3",
+            cleanup_temp_file=lambda path: None,
+        )
+        service.audio_chunking_service.has_audio_stream = AsyncMock(return_value=True)
+        service._transcribe_single_file = AsyncMock(return_value="single")
+        service._transcribe_chunked_file = AsyncMock(return_value="chunked")
+        return service
+
+    def transcribe(self, service, duration):
+        probe = AsyncMock(return_value=duration)
+        with patch.object(ASRService, "_probe_audio_duration", probe):
+            result = asyncio.run(service.transcribe_file("e/audio.mp3", "e"))
+        return result, probe
+
+    def test_service_chunks_audio_longer_than_the_limit(self):
+        result, probe = self.transcribe(self.service(), 3601.0)
+        self.assertEqual(result, "chunked")
+        probe.assert_awaited_once_with("/tmp/audio.mp3")
+
+    def test_service_sends_shorter_audio_whole(self):
+        self.assertEqual(self.transcribe(self.service(), 3600.0)[0], "single")
+        # An unknown duration does not block the file
+        self.assertEqual(self.transcribe(self.service(), None)[0], "single")
+
+    def test_service_skips_the_probe_without_a_duration_limit(self):
+        result, probe = self.transcribe(self.service(max_duration_seconds=None), 10**6)
+        self.assertEqual(result, "single")
+        probe.assert_not_awaited()
+
+    def test_service_skips_the_probe_when_the_size_already_requires_chunks(self):
+        result, probe = self.transcribe(self.service(max_upload_bytes=MB - 1), 1.0)
+        self.assertEqual(result, "chunked")
+        probe.assert_not_awaited()
+
+
+class ChunkDurationTests(TestCase):
+    def chunk(self, service, duration):
+        handle, path = tempfile.mkstemp(suffix=".mp3")
+        os.write(handle, b"x" * 1000)
+        os.close(handle)
+        self.addCleanup(os.unlink, path)
+        service._get_audio_duration = AsyncMock(return_value=duration)
+        service._create_chunks = AsyncMock(return_value=[path])
+        return asyncio.run(service.chunk_audio_file(path, "e"))
+
+    def test_audio_within_both_limits_is_not_split(self):
+        service = AudioChunkingService(max_chunk_size=MB, max_chunk_duration=3600)
+        success, chunks, error = self.chunk(service, 3600.0)
+        self.assertTrue(success, error)
+        self.assertEqual(len(chunks), 1)
+        service._create_chunks.assert_not_awaited()
+
+    def test_long_audio_is_split_without_a_size_limit(self):
+        service = AudioChunkingService(max_chunk_duration=3600)
+        self.assertIsNone(service.max_chunk_size)
+        success, chunks, error = self.chunk(service, 7200.0)
+        self.assertTrue(success, error)
+        self.assertEqual(service._create_chunks.await_args.args[1], 300)
+
+    def test_chunks_stay_below_a_short_duration_limit(self):
+        service = AudioChunkingService(max_chunk_duration=20)
+        success, chunks, error = self.chunk(service, 60.0)
+        self.assertTrue(success, error)
+        self.assertEqual(service._create_chunks.await_args.args[1], 18)
+
+    def test_size_limit_alone_keeps_the_old_behaviour(self):
+        service = AudioChunkingService(max_chunk_size=MB)
+        self.assertIsNone(service.max_chunk_duration)
+        self.chunk(service, 60.0)
+        service._get_audio_duration.assert_not_awaited()
+        service._create_chunks.assert_not_awaited()
+
+    def test_defaults_to_max_file_size_without_any_limit(self):
+        service = AudioChunkingService()
+        self.assertEqual(service.max_chunk_size, 25 * MB)
 
 
 class ModelTests(TestCase):

@@ -28,8 +28,10 @@ class AssemblyAIProvider(TranscriptionProvider):
     # A comma-separated ASR_MODEL becomes the speech_models list; AssemblyAI
     # routes to universal-2 for languages AssemblyAI-STT-3.7 does not cover.
     default_model = "assemblyai-stt-3-7,universal-2"
-    # /v2/upload accepts local files up to 2.2 GB (and 10 hours of audio)
+    # /v2/upload accepts local files up to 2.2 GB, and a transcript covers at
+    # most 10 hours of audio
     default_max_upload_bytes = 2_200_000_000
+    default_max_duration_seconds = 10 * 3600
 
     poll_interval = 3.0
     poll_timeout = 3600.0

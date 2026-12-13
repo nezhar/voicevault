@@ -117,7 +117,8 @@ behind a hosted API ([remote providers](#remote-providers)).
 |----------|---------|-------------|
 | `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere`, `deepgram`, `elevenlabs` or `assemblyai` |
 | `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, `assemblyai-stt-3-7,universal-2` for `assemblyai`, not used by `whisper_asr` |
-| `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
+| `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; larger files are split into chunks. `0` disables the size check |
+| `ASR_MAX_DURATION` | _(provider limit)_ | Longest audio (seconds) sent in one request; longer audio is split into chunks. `0` disables the duration check |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
 | `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
@@ -135,22 +136,24 @@ behind a hosted API ([remote providers](#remote-providers)).
 
 ### Large files
 
-Hosted APIs cap the size of one upload. When a file is larger than the provider's limit, the
-worker splits it with FFmpeg into chunks below the limit, transcribes them one after another and
-shifts the timestamps of each chunk back to its position in the original audio.
+Hosted APIs cap the size of one upload, and some also the length of the audio. When a file is
+larger or longer than the provider's limit, the worker splits it with FFmpeg into chunks below the
+limits, transcribes them one after another and shifts the timestamps of each chunk back to its
+position in the original audio.
 
-| Provider | Default limit |
-|----------|---------------|
-| `groq` | 25 MB (`MAX_FILE_SIZE`) |
-| `whisper_asr` | none |
-| `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API |
-| `cohere` | 25 MB |
-| `deepgram` | 2 GB |
-| `elevenlabs` | 5 GB |
-| `assemblyai` | 2.2 GB |
+| Provider | Default size limit | Default duration limit |
+|----------|--------------------|------------------------|
+| `groq` | 25 MB (`MAX_FILE_SIZE`) | none |
+| `whisper_asr` | none | none |
+| `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API | none; set `ASR_MAX_DURATION` when the server has one |
+| `cohere` | 25 MB | none |
+| `deepgram` | 2 GB | none |
+| `elevenlabs` | 5 GB | 15 hours |
+| `assemblyai` | 2.2 GB | 10 hours |
 
-`ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
-tier.
+`ASR_MAX_FILE_SIZE` and `ASR_MAX_DURATION` override the defaults for any provider, e.g.
+`ASR_MAX_FILE_SIZE=104857600` for Groq's 100 MB dev tier. Checking the duration takes an `ffprobe`
+call per file, so it only happens when a duration limit applies.
 
 ### Self-hosted models
 
@@ -282,8 +285,8 @@ ASR_MODEL=scribe_v3  # default; scribe_v2 is still available
 - Scribe returns word timestamps but no segments, so subtitles are grouped from the words. Audio
   event tags such as `(laughter)` are turned off, and the whitespace tokens of the word list are
   dropped
-- The API accepts files under 5 GB and up to 15 hours of audio, so chunking is practically never
-  needed
+- The API accepts files under 5 GB and up to 15 hours of audio; longer recordings are split into
+  chunks
 - Workspaces with data residency use their own host, set through `ELEVENLABS_API_URL`, e.g.
   `https://api.eu.residency.elevenlabs.io`
 
@@ -307,7 +310,7 @@ ASR_MODEL=assemblyai-stt-3-7,universal-2  # default
   (`language_detection=true`)
 - Words come with timestamps, and the sentences export of the transcript becomes the segments
 - A failed job reports AssemblyAI's error message in the entry
-- Uploads are limited to 2.2 GB and 10 hours of audio, so chunking is practically never needed
+- Uploads are limited to 2.2 GB and 10 hours of audio; longer recordings are split into chunks
 - AssemblyAI keeps finished transcripts for 30 days. The worker deletes each one as soon as it has
   the result; set `ASSEMBLYAI_DELETE_TRANSCRIPTS=false` to keep them in your AssemblyAI account. The
   uploaded audio is deleted by AssemblyAI within 48 hours

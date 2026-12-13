@@ -28,6 +28,8 @@ class TranscriptionProvider(ABC):
     default_model: str | None = None
     #: Largest file the API accepts in one request, in bytes; None for no limit
     default_max_upload_bytes: int | None = None
+    #: Longest audio the API accepts in one request, in seconds; None for no limit
+    default_max_duration_seconds: float | None = None
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -40,6 +42,14 @@ class TranscriptionProvider(ABC):
         if override is not None:
             return override or None
         return self.default_max_upload_bytes
+
+    @property
+    def max_duration_seconds(self) -> float | None:
+        """Duration limit used for chunking; ASR_MAX_DURATION overrides it."""
+        override = self.settings.asr_max_duration
+        if override is not None:
+            return override or None
+        return self.default_max_duration_seconds
 
     @abstractmethod
     def transcribe(

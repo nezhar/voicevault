@@ -342,13 +342,16 @@ The system uses dynamic provider initialization:
   `elevenlabs` (Scribe; word timestamps only, spacing and audio event tokens dropped)
   or `assemblyai` (upload, transcript job, polling; sentences become segments, transcript deleted afterwards)
 - A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`
-  (optionally `validate_request(language)`, checked before download and chunking), and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
+  (optionally `validate_request(language)`, checked before download and chunking), and sets `name`, `default_model` (used when `ASR_MODEL` is empty), `default_max_upload_bytes`
+  and, when the API caps the audio length, `default_max_duration_seconds`
   (`asr_providers/base.py`; shared helpers `normalize_word`, `normalize_segment`, `parse_whisper_json`).
   New provider: own module, `ASRProvider` enum value in `app/core/config.py`, entry in `PROVIDERS`,
   env vars passed to `worker-asr` in both compose files, tests in `worker/tests`
-- `ASRService` downloads from S3, splits files above the provider's upload limit into chunks and
-  shifts chunk timestamps. Limit: `ASR_MAX_FILE_SIZE` if set (0 = no chunking), else the provider's
-  `default_max_upload_bytes` (Groq: `MAX_FILE_SIZE`, 25 MB; self-hosted: none)
+- `ASRService` downloads from S3, splits files above the provider's upload or duration limit into
+  chunks and shifts chunk timestamps. Size: `ASR_MAX_FILE_SIZE` if set (0 = no size check), else the
+  provider's `default_max_upload_bytes` (Groq: `MAX_FILE_SIZE`, 25 MB; self-hosted: none). Duration:
+  `ASR_MAX_DURATION` (seconds, 0 = no check), else `default_max_duration_seconds` (AssemblyAI 10 h,
+  ElevenLabs 15 h; probed with ffprobe only when a limit applies)
 - Automatically converts audio to MP3 for compatibility
 
 **LLM Service** (`/api/app/services/chat_service.py`):

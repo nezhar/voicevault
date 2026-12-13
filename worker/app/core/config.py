@@ -60,8 +60,12 @@ class Settings(BaseSettings):
     asr_model: str | None = None
     # Largest file sent to the provider in one request, in bytes. Longer audio is
     # split into chunks below this size. Unset uses the provider's own limit
-    # (25 MB for Groq, none for self-hosted servers); 0 disables chunking.
+    # (25 MB for Groq, none for self-hosted servers); 0 disables the size check.
     asr_max_file_size: int | None = None
+    # Longest audio sent to the provider in one request, in seconds. Longer audio
+    # is split into chunks. Unset uses the provider's own limit (e.g. 10 hours
+    # for AssemblyAI, none for most others); 0 disables the duration check.
+    asr_max_duration: int | None = None
 
     # Whisper ASR Webservice Configuration (only if ASR_PROVIDER=whisper_asr)
     whisper_asr_url: str = "http://localhost:9000"
@@ -102,7 +106,12 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = "INFO"
 
-    @field_validator("asr_model", "asr_max_file_size", mode="before")
+    @field_validator(
+        "asr_model",
+        "asr_max_file_size",
+        "asr_max_duration",
+        mode="before",
+    )
     @classmethod
     def _empty_means_unset(cls, value):
         # Docker Compose passes unset variables as empty strings
