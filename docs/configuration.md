@@ -115,8 +115,8 @@ behind a hosted API ([remote providers](#remote-providers)).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere`, `deepgram` or `elevenlabs` |
-| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, not used by `whisper_asr` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere`, `deepgram`, `elevenlabs` or `assemblyai` |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, `assemblyai-stt-3-7,universal-2` for `assemblyai`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
@@ -129,6 +129,9 @@ behind a hosted API ([remote providers](#remote-providers)).
 | `DEEPGRAM_MIP_OPT_OUT` | `false` | `true` excludes requests from Deepgram's Model Improvement Program, so Deepgram keeps no audio or transcripts |
 | `ELEVENLABS_API_KEY` | — | Required when `ASR_PROVIDER=elevenlabs` |
 | `ELEVENLABS_API_URL` | `https://api.elevenlabs.io` | ElevenLabs API base URL, e.g. `https://api.eu.residency.elevenlabs.io` for an EU data residency workspace |
+| `ASSEMBLYAI_API_KEY` | — | Required when `ASR_PROVIDER=assemblyai` |
+| `ASSEMBLYAI_API_URL` | `https://api.assemblyai.com` | AssemblyAI API base URL; `https://api.eu.assemblyai.com` keeps audio and transcripts in the EU |
+| `ASSEMBLYAI_DELETE_TRANSCRIPTS` | `true` | Delete each transcript from AssemblyAI once VoiceVault has stored it; `false` keeps it in the AssemblyAI account |
 
 ### Large files
 
@@ -144,6 +147,7 @@ shifts the timestamps of each chunk back to its position in the original audio.
 | `cohere` | 25 MB |
 | `deepgram` | 2 GB |
 | `elevenlabs` | 5 GB |
+| `assemblyai` | 2.2 GB |
 
 `ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
 tier.
@@ -282,6 +286,32 @@ ASR_MODEL=scribe_v3  # default; scribe_v2 is still available
   needed
 - Workspaces with data residency use their own host, set through `ELEVENLABS_API_URL`, e.g.
   `https://api.eu.residency.elevenlabs.io`
+
+#### AssemblyAI
+
+[AssemblyAI](https://www.assemblyai.com/docs/pre-recorded-audio/getting-started/transcribe-an-audio-file)
+transcribes asynchronously: the worker uploads the file, creates a transcript job and polls it every
+3 seconds, for at most an hour. Create an API key in the
+[AssemblyAI dashboard](https://www.assemblyai.com/dashboard), then:
+
+```bash
+ASR_PROVIDER=assemblyai
+ASSEMBLYAI_API_KEY=...
+ASR_MODEL=assemblyai-stt-3-7,universal-2  # default
+```
+
+- `ASR_MODEL` is a comma-separated list sent as `speech_models`. AssemblyAI picks the best model on
+  the list for the language, so the default falls back to `universal-2` for languages that
+  AssemblyAI-STT-3.7 does not cover
+- The entry language is sent as `language_code` when set; otherwise AssemblyAI detects it
+  (`language_detection=true`)
+- Words come with timestamps, and the sentences export of the transcript becomes the segments
+- A failed job reports AssemblyAI's error message in the entry
+- Uploads are limited to 2.2 GB and 10 hours of audio, so chunking is practically never needed
+- AssemblyAI keeps finished transcripts for 30 days. The worker deletes each one as soon as it has
+  the result; set `ASSEMBLYAI_DELETE_TRANSCRIPTS=false` to keep them in your AssemblyAI account. The
+  uploaded audio is deleted by AssemblyAI within 48 hours
+- `ASSEMBLYAI_API_URL=https://api.eu.assemblyai.com` keeps audio and transcripts in the EU
 
 ## LLM Provider
 
