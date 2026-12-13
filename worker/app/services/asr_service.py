@@ -558,6 +558,7 @@ class ASRService:
             "invalid file format",
             "unsupported media type",
             "Failed to convert file to Groq-compatible format",
+            "no automatic language detection",
         ]
 
         return any(

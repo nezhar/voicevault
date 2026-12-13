@@ -119,6 +119,8 @@ services:
       - OPENAI_ASR_URL=${OPENAI_ASR_URL:-http://localhost:8090}
       - OPENAI_ASR_API_KEY=${OPENAI_ASR_API_KEY:-}
       - GROQ_API_KEY=${GROQ_API_KEY}
+      - COHERE_API_KEY=${COHERE_API_KEY:-}
+      - COHERE_API_URL=${COHERE_API_URL:-https://api.cohere.com}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - S3_ENDPOINT_URL=${S3_ENDPOINT_URL}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY}
