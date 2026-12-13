@@ -15,6 +15,7 @@ class ASRProvider(str, Enum):
     COHERE = "cohere"
     DEEPGRAM = "deepgram"
     ELEVENLABS = "elevenlabs"
+    ASSEMBLYAI = "assemblyai"
 
 
 class Settings(BaseSettings):
@@ -90,6 +91,13 @@ class Settings(BaseSettings):
     # workspaces use their own host, e.g. https://api.eu.residency.elevenlabs.io
     elevenlabs_api_key: str | None = None
     elevenlabs_api_url: str = "https://api.elevenlabs.io"
+
+    # AssemblyAI (only if ASR_PROVIDER=assemblyai). https://api.eu.assemblyai.com
+    # keeps audio and transcripts in the EU.
+    assemblyai_api_key: str | None = None
+    assemblyai_api_url: str = "https://api.assemblyai.com"
+    # Delete each transcript from AssemblyAI once VoiceVault has stored it
+    assemblyai_delete_transcripts: bool = True
 
     # Logging
     log_level: str = "INFO"
