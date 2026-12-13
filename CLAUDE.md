@@ -338,8 +338,8 @@ The system uses dynamic provider initialization:
 - `ASR_PROVIDER` selects a provider class from `asr_providers.PROVIDERS`: `groq` (Groq cloud API),
   `whisper_asr` (self-hosted whisper-asr-webservice), `openai` (any `POST /v1/audio/transcriptions` server)
   or `cohere` (Cohere Transcribe; word timestamps only, `language=auto` when the entry has none)
-- A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`,
-  and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
+- A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`
+  (optionally `validate_request(language)`, checked before download and chunking), and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
   (`asr_providers/base.py`; shared helpers `normalize_word`, `normalize_segment`, `parse_whisper_json`).
   New provider: own module, `ASRProvider` enum value in `app/core/config.py`, entry in `PROVIDERS`,
   env vars passed to `worker-asr` in both compose files, tests in `worker/tests`

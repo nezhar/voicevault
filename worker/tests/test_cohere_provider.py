@@ -1,3 +1,4 @@
+import asyncio
 import os
 import sys
 import tempfile
@@ -125,6 +126,23 @@ class CohereProviderTests(TestCase):
             is_permanent_error=lambda message: False,
         )
         self.assertTrue(service.is_permanent_error(str(raised.exception)))
+
+    def test_service_rejects_entry_before_download(self):
+        service = ASRService(
+            provider=self.provider(asr_model="cohere-transcribe-03-2026"),
+        )
+        # Validation runs first, so no S3 or chunking service is needed
+        service._s3_service = SimpleNamespace()
+        success, text, words, segments, error = asyncio.run(
+            service.transcribe_file("entry/audio.mp3", "entry", None),
+        )
+        self.assertFalse(success)
+        self.assertIn("no automatic language detection", error)
+        self.assertEqual(self.requests, [])
+        service._audio_conversion_service = SimpleNamespace(
+            is_permanent_error=lambda message: False,
+        )
+        self.assertTrue(service.is_permanent_error(error))
 
     def test_arabic_model_is_first_generation(self):
         provider = self.provider(

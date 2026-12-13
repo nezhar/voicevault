@@ -42,6 +42,13 @@ class CohereProvider(TranscriptionProvider):
     def has_timestamps(self) -> bool:
         return self.model not in MODELS_WITHOUT_TIMESTAMPS
 
+    def validate_request(self, language: str | None) -> None:
+        if not language and not self.has_timestamps:
+            raise ValueError(
+                f"{self.model} has no automatic language detection; set the entry "
+                "language or use a Transcribe 2 model",
+            )
+
     def transcribe(
         self,
         file_path: str,
@@ -49,11 +56,7 @@ class CohereProvider(TranscriptionProvider):
         log_id: str | None = None,
     ) -> Transcription:
         log_id = log_id or "unknown"
-        if not language and not self.has_timestamps:
-            raise ValueError(
-                f"{self.model} has no automatic language detection; set the entry "
-                "language or use a Transcribe 2 model",
-            )
+        self.validate_request(language)
         url = f"{self.base_url}/v2/audio/transcriptions"
         logger.info(
             f"Entry {log_id}: Sending file to Cohere ({self.model}) - path: {file_path}, "

@@ -54,6 +54,13 @@ class TranscriptionProvider(ABC):
         automatic detection. `log_id` only labels log lines.
         """
 
+    def validate_request(self, language: str | None) -> None:
+        """Raise ValueError when this configuration can never transcribe the entry.
+
+        Called once before the audio is downloaded or chunked, so a permanent
+        configuration error is reported as such instead of failing every chunk.
+        """
+
     @abstractmethod
     def health_check(self) -> bool:
         """Return True when the provider is configured and reachable."""

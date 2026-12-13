@@ -81,6 +81,15 @@ class ASRService:
             not return that granularity.
         """
 
+        # Fail before downloading or chunking when the provider can never
+        # handle this entry (e.g. a model without language detection)
+        try:
+            self.provider.validate_request(language)
+        except ValueError as e:
+            error_msg = str(e)
+            logger.error(f"Entry {entry_id}: {error_msg}")
+            return False, None, None, None, error_msg
+
         # Check if file exists in S3
         if not self.s3_service.file_exists(s3_key):
             error_msg = f"File not found in S3: {s3_key}"
