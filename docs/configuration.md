@@ -123,6 +123,7 @@ behind a hosted API ([remote providers](#remote-providers)).
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
 | `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
 | `OPENAI_ASR_API_KEY` | — | Optional bearer token for `ASR_PROVIDER=openai`; leave empty for self-hosted servers |
+| `OPENAI_ASR_TIMESTAMPS` | `segment` | Timestamps requested by `ASR_PROVIDER=openai` with `response_format=verbose_json`: `segment`, `word` or `word,segment`. `none` requests plain `json` for servers without `verbose_json` |
 | `COHERE_API_KEY` | — | Required when `ASR_PROVIDER=cohere` |
 | `COHERE_API_URL` | `https://api.cohere.com` | Cohere API base URL, e.g. for a dedicated Model Vault deployment |
 | `DEEPGRAM_API_KEY` | — | Required when `ASR_PROVIDER=deepgram` |
@@ -145,7 +146,7 @@ position in the original audio.
 |----------|--------------------|------------------------|
 | `groq` | 25 MB (`MAX_FILE_SIZE`) | none |
 | `whisper_asr` | none | none |
-| `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API | none; set `ASR_MAX_DURATION` when the server has one |
+| `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API | none; set `ASR_MAX_DURATION` when the API or model has one (Mistral: 1 hour) |
 | `cohere` | 25 MB | none |
 | `deepgram` | 2 GB | none |
 | `elevenlabs` | 5 GB | 15 hours |
@@ -189,8 +190,10 @@ Set `ASR_PROVIDER=openai` and `OPENAI_ASR_URL=http://localhost:8090` (or the LAN
 machine running the server; use `http://host.docker.internal:8090` when the server runs on the same
 host as a Dockerised VoiceVault). Leave `OPENAI_ASR_API_KEY` empty.
 
-Word- and segment-level timestamps come from `response_format=verbose_json`. Words nested inside
-segments (whisper.cpp) and words at the top level (OpenAI) are both handled.
+Timestamps come from `response_format=verbose_json`; whisper.cpp returns words and segments with the
+default `OPENAI_ASR_TIMESTAMPS=segment`. Other servers fill only the granularities sent as
+`timestamp_granularities[]`, which `OPENAI_ASR_TIMESTAMPS` sets. Words nested inside segments
+(whisper.cpp) and words at the top level (OpenAI) are both handled.
 
 #### Cohere Transcribe (open weights)
 
@@ -200,7 +203,37 @@ Cohere publishes the Transcribe 2 weights under Apache 2.0 on Hugging Face
 [`CohereLabs/cohere-transcribe-2.0-vllm`](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-vllm)
 repository has a vLLM image and server flags that serve the model behind an OpenAI-compatible
 `/v1/audio/transcriptions` API. Point the [OpenAI-compatible provider](#openai-compatible-server-whispercpp)
-at it, with `ASR_MODEL` set to the model name the server reports.
+at it, with `ASR_MODEL` set to the model name the server reports and `OPENAI_ASR_TIMESTAMPS=word`, the
+timestamps that image returns.
+
+#### Voxtral (open weights)
+
+Mistral publishes [Voxtral Mini](https://huggingface.co/mistralai/Voxtral-Mini-3B-2507) (3B, about
+9.5 GB of GPU memory) and [Voxtral Small](https://huggingface.co/mistralai/Voxtral-Small-24B-2507)
+(24B) under Apache 2.0. [vLLM](https://docs.vllm.ai/en/latest/serving/online_serving/speech_to_text)
+serves them behind `/v1/audio/transcriptions`:
+
+```bash
+pip install -U "vllm[audio]"
+vllm serve mistralai/Voxtral-Mini-3B-2507 \
+  --tokenizer_mode mistral --config_format mistral --load_format mistral
+```
+
+```bash
+ASR_PROVIDER=openai
+OPENAI_ASR_URL=http://localhost:8000
+ASR_MODEL=mistralai/Voxtral-Mini-3B-2507
+OPENAI_ASR_TIMESTAMPS=none
+ASR_MAX_DURATION=1800
+```
+
+- vLLM answers `verbose_json` only for models that write timestamps as tokens, such as Whisper,
+  so Voxtral needs `OPENAI_ASR_TIMESTAMPS=none`. Entries get the text without timestamps, which
+  leaves them without subtitles
+- The 32k-token context holds about 30 minutes of audio, so `ASR_MAX_DURATION=1800` splits longer
+  recordings into chunks
+- The Voxtral Transcribe 3 models behind [Mistral's API](#mistral-voxtral) are not published as open
+  weights
 
 ### Remote providers
 
@@ -225,8 +258,9 @@ ASR_MODEL=whisper-1
 ASR_MAX_FILE_SIZE=26214400  # the API accepts at most 25 MB per request
 ```
 
-`whisper-1` returns word and segment timestamps through `verbose_json`; check that other models
-accept `response_format=verbose_json` before switching.
+`whisper-1` returns segment timestamps through `verbose_json`; set `OPENAI_ASR_TIMESTAMPS=word,segment`
+to get word timestamps as well. `gpt-4o-transcribe` and `gpt-4o-mini-transcribe` accept only `json`, so use
+them with `OPENAI_ASR_TIMESTAMPS=none`, which leaves entries without timestamps.
 
 #### Cohere
 
@@ -315,6 +349,26 @@ ASR_MODEL=assemblyai-stt-3-7,universal-2  # default
   the result; set `ASSEMBLYAI_DELETE_TRANSCRIPTS=false` to keep them in your AssemblyAI account. The
   uploaded audio is deleted by AssemblyAI within 48 hours
 - `ASSEMBLYAI_API_URL=https://api.eu.assemblyai.com` keeps audio and transcripts in the EU
+
+#### Mistral (Voxtral)
+
+[Mistral's transcription API](https://docs.mistral.ai/studio/audio/speech-to-text/transcribe-files)
+runs the Voxtral Transcribe 3 models and follows the OpenAI request format, so it uses the
+OpenAI-compatible provider. Create an API key in [Mistral AI Studio](https://console.mistral.ai), then:
+
+```bash
+ASR_PROVIDER=openai
+OPENAI_ASR_URL=https://api.mistral.ai
+OPENAI_ASR_API_KEY=...
+ASR_MODEL=voxtral-mini-transcribe-3  # or voxtral-small-transcribe-3
+ASR_MAX_DURATION=3600  # the API accepts at most 60 minutes per request
+```
+
+- Mistral returns segment timestamps only; keep `OPENAI_ASR_TIMESTAMPS=segment`, because a request
+  for `word` fails with a `400` error
+- The entry language is sent as `language` when set; otherwise Voxtral detects it
+- Files are limited to 500 MB and 60 minutes; `ASR_MAX_DURATION=3600` splits longer recordings into
+  chunks
 
 ## LLM Provider
 
