@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # with --inference-path /v1/audio/transcriptions.
     openai_asr_url: str = "http://localhost:8090"
     openai_asr_api_key: str | None = None
+    # Timestamps requested with response_format=verbose_json, as
+    # timestamp_granularities[]: "segment", "word" or "word,segment". "none"
+    # asks for plain json, for servers without verbose_json (vLLM with Voxtral).
+    openai_asr_timestamps: str = "segment"
 
     # API Keys (Groq Whisper transcription when ASR_PROVIDER=groq)
     groq_api_key: str | None = None

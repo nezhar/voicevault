@@ -11,12 +11,29 @@ from app.services.asr_providers.base import (
 )
 
 
+GRANULARITIES = ("word", "segment")
+
+
+def parse_granularities(value: str | None) -> list[str]:
+    """Turn OPENAI_ASR_TIMESTAMPS into timestamp_granularities[] values."""
+    value = (value or "segment").strip().lower()
+    if value == "none":
+        return []
+    granularities = [part.strip() for part in value.split(",") if part.strip()]
+    if not granularities or set(granularities) - set(GRANULARITIES):
+        raise ValueError(
+            f"OPENAI_ASR_TIMESTAMPS must be segment, word, word,segment or none, not {value!r}",
+        )
+    return granularities
+
+
 class OpenAICompatibleProvider(TranscriptionProvider):
     """Any server exposing POST {base}/v1/audio/transcriptions.
 
-    Covers the OpenAI API itself and self-hosted servers such as whisper.cpp's
-    whisper-server run with --inference-path /v1/audio/transcriptions. Hosted
-    APIs limit the upload size, so set ASR_MAX_FILE_SIZE for those.
+    Covers the OpenAI API itself, Mistral's Voxtral API and self-hosted servers
+    such as whisper.cpp's whisper-server run with --inference-path
+    /v1/audio/transcriptions, or vLLM. Hosted APIs limit the upload size and
+    length, so set ASR_MAX_FILE_SIZE and ASR_MAX_DURATION for those.
     """
 
     name = "openai"
@@ -27,6 +44,7 @@ class OpenAICompatibleProvider(TranscriptionProvider):
         super().__init__(settings)
         self.base_url = settings.openai_asr_url.rstrip("/")
         self.api_key = settings.openai_asr_api_key
+        self.granularities = parse_granularities(settings.openai_asr_timestamps)
         self.http = http or httpx.Client()
         logger.info(f"Using OpenAI-compatible ASR endpoint at {self.base_url}")
 
@@ -49,8 +67,16 @@ class OpenAICompatibleProvider(TranscriptionProvider):
             f"Entry {log_id}: Sending file to {url} - path: {file_path}, "
             f"size: {os.path.getsize(file_path)} bytes",
         )
-        # verbose_json carries segment- and word-level timestamps
-        data = {"model": self.model, "response_format": "verbose_json"}
+        if self.granularities:
+            # verbose_json carries the timestamps; the OpenAI API and Mistral
+            # only fill the granularities asked for (segments when none are)
+            data = {
+                "model": self.model,
+                "response_format": "verbose_json",
+                "timestamp_granularities[]": self.granularities,
+            }
+        else:
+            data = {"model": self.model, "response_format": "json"}
         if language:
             data["language"] = language
         try:

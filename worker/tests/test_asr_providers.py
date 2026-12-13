@@ -393,6 +393,7 @@ class OpenAICompatibleProviderTests(AudioFileMixin, TestCase):
         for field in (
             b"whisper-1",
             b"verbose_json",
+            b'name="timestamp_granularities[]"\r\n\r\nsegment',
             b'name="language"',
             b"ID3fake-mp3-bytes",
         ):
@@ -400,6 +401,40 @@ class OpenAICompatibleProviderTests(AudioFileMixin, TestCase):
         self.assertEqual(text, "Hello")
         self.assertEqual(words, [{"word": "Hello", "start": 0.0, "end": 0.5}])
         self.assertEqual(len(segments), 1)
+
+    def body_for(self, timestamps):
+        seen = {}
+
+        def handler(request):
+            seen["body"] = request.read()
+            return httpx.Response(200, json={"text": "ok"})
+
+        provider = OpenAICompatibleProvider(
+            self.settings(openai_asr_timestamps=timestamps),
+            http=mock_http(handler),
+        )
+        self.assertEqual(provider.transcribe(self.audio_path), ("ok", None, None))
+        return seen["body"]
+
+    def test_requests_each_configured_granularity(self):
+        body = self.body_for("word, segment")
+        self.assertIn(b'name="timestamp_granularities[]"\r\n\r\nword', body)
+        self.assertIn(b'name="timestamp_granularities[]"\r\n\r\nsegment', body)
+        self.assertIn(b"verbose_json", body)
+
+    def test_none_asks_for_plain_json(self):
+        body = self.body_for("none")
+        self.assertIn(b'name="response_format"\r\n\r\njson', body)
+        self.assertNotIn(b"verbose_json", body)
+        self.assertNotIn(b"timestamp_granularities", body)
+
+    def test_empty_value_means_segment(self):
+        self.assertIn(b"\r\n\r\nsegment", self.body_for(""))
+
+    def test_unknown_granularity_is_rejected(self):
+        for value in ("words", "segment,char", ","):
+            with self.assertRaises(ValueError):
+                OpenAICompatibleProvider(self.settings(openai_asr_timestamps=value))
 
     def test_no_auth_header_without_key(self):
         seen = {}
