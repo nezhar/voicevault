@@ -106,6 +106,20 @@ WORKER_MODE=download DATABASE_URL=postgresql://... python -m app.main
 WORKER_MODE=asr DATABASE_URL=postgresql://... python -m app.main
 ```
 
+### Documentation Site
+```bash
+# The site at https://nezhar.github.io/voicevault/ is built from docs/ with Zensical
+# (mkdocs.yml); .github/workflows/docs.yml deploys it to GitHub Pages on pushes to main.
+# New pages must be added to `nav` in mkdocs.yml.
+pip install zensical==0.1.6
+
+# Live preview on http://localhost:8000
+zensical serve
+
+# Same build as CI: fails on broken links and other warnings
+zensical build --clean --strict
+```
+
 ### Database Operations
 ```bash
 # The application uses automatic table creation on startup (app/main.py:15)

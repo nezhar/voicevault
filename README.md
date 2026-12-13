@@ -6,6 +6,8 @@
 
 Started as a hackathon project, now developed as an open platform.
 
+**Documentation:** [nezhar.github.io/voicevault](https://nezhar.github.io/voicevault/)
+
 ## Demo
 
 https://github.com/user-attachments/assets/7d0a21ce-93de-4f85-bdff-b3ce720539cb
