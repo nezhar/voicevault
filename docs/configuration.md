@@ -115,8 +115,8 @@ behind a hosted API ([remote providers](#remote-providers)).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere` or `deepgram` |
-| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, not used by `whisper_asr` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere`, `deepgram` or `elevenlabs` |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
@@ -127,6 +127,8 @@ behind a hosted API ([remote providers](#remote-providers)).
 | `DEEPGRAM_API_KEY` | — | Required when `ASR_PROVIDER=deepgram` |
 | `DEEPGRAM_API_URL` | `https://api.deepgram.com` | Deepgram API base URL, e.g. `https://api.eu.deepgram.com` to keep processing in the EU |
 | `DEEPGRAM_MIP_OPT_OUT` | `false` | `true` excludes requests from Deepgram's Model Improvement Program, so Deepgram keeps no audio or transcripts |
+| `ELEVENLABS_API_KEY` | — | Required when `ASR_PROVIDER=elevenlabs` |
+| `ELEVENLABS_API_URL` | `https://api.elevenlabs.io` | ElevenLabs API base URL, e.g. `https://api.eu.residency.elevenlabs.io` for an EU data residency workspace |
 
 ### Large files
 
@@ -141,6 +143,7 @@ shifts the timestamps of each chunk back to its position in the original audio.
 | `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API |
 | `cohere` | 25 MB |
 | `deepgram` | 2 GB |
+| `elevenlabs` | 5 GB |
 
 `ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
 tier.
@@ -258,6 +261,27 @@ ASR_MODEL=nova-3  # default
 - Deepgram keeps audio and transcripts of requests in its Model Improvement Program by default, in
   exchange for a lower price. `DEEPGRAM_MIP_OPT_OUT=true` opts every request out, so nothing is
   retained after the response
+
+#### ElevenLabs
+
+[ElevenLabs Scribe](https://elevenlabs.io/docs/overview/capabilities/speech-to-text) transcribes
+recorded audio in 90+ languages. Create an API key with speech-to-text access in the
+[ElevenLabs settings](https://elevenlabs.io/app/settings/api-keys), then:
+
+```bash
+ASR_PROVIDER=elevenlabs
+ELEVENLABS_API_KEY=...
+ASR_MODEL=scribe_v3  # default; scribe_v2 is still available
+```
+
+- The entry language is sent as `language_code` when set; otherwise Scribe detects it
+- Scribe returns word timestamps but no segments, so subtitles are grouped from the words. Audio
+  event tags such as `(laughter)` are turned off, and the whitespace tokens of the word list are
+  dropped
+- The API accepts files under 5 GB and up to 15 hours of audio, so chunking is practically never
+  needed
+- Workspaces with data residency use their own host, set through `ELEVENLABS_API_URL`, e.g.
+  `https://api.eu.residency.elevenlabs.io`
 
 ## LLM Provider
 
