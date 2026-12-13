@@ -126,6 +126,17 @@ class CohereProviderTests(TestCase):
         )
         self.assertTrue(service.is_permanent_error(str(raised.exception)))
 
+    def test_arabic_model_is_first_generation(self):
+        provider = self.provider(
+            response=httpx.Response(200, json={"text": "مرحبا"}),
+            asr_model="cohere-transcribe-arabic-07-2026",
+        )
+        with self.assertRaises(ValueError):
+            provider.transcribe(self.audio_path)
+        self.assertEqual(provider.transcribe(self.audio_path, "ar")[0], "مرحبا")
+        self.assertIn(b'name="language"\r\n\r\nar', self.form())
+        self.assertNotIn(b"verbose_json", self.form())
+
     def test_custom_api_url(self):
         self.provider(cohere_api_url="https://vault.example/").transcribe(
             self.audio_path,

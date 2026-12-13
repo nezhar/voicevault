@@ -230,8 +230,9 @@ ASR_MODEL=cohere-transcribe-2.0  # default; cohere-transcribe-2.0-nano is smalle
 - Transcribe 2 returns word-level timestamps; there are no segments, so subtitles are grouped from
   the words
 - The API accepts at most 25 MB per request, so longer audio is chunked
-- `cohere-transcribe-03-2026` still works but has no timestamps and no language detection: entries
-  without a language fail with a permanent error
+- The first-generation models, `cohere-transcribe-03-2026` and `cohere-transcribe-arabic-07-2026`,
+  still work but have no timestamps and no language detection: entries without a language fail with
+  a permanent error
 
 ## LLM Provider
 

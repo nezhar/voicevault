@@ -10,9 +10,13 @@ from app.services.asr_providers.base import (
     parse_whisper_json,
 )
 
-# Cohere Transcribe (03-2026) has neither word timestamps nor automatic
-# language detection; Transcribe 2 models have both.
-MODELS_WITHOUT_TIMESTAMPS = {"cohere-transcribe-03-2026"}
+# The first-generation models (Cohere Transcribe 03-2026 and its Arabic
+# fine-tune) have neither word timestamps nor automatic language detection;
+# Transcribe 2 models have both.
+MODELS_WITHOUT_TIMESTAMPS = {
+    "cohere-transcribe-03-2026",
+    "cohere-transcribe-arabic-07-2026",
+}
 
 
 class CohereProvider(TranscriptionProvider):
