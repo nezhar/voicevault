@@ -27,7 +27,7 @@ graph LR
 ## Features
 
 - Multi-format input: audio files, video files, and URLs (YouTube, Vimeo, SoundCloud, direct links)
-- Pluggable ASR provider: Groq (Whisper), Cohere Transcribe, self-hosted Whisper, or any OpenAI-compatible transcription endpoint
+- Pluggable ASR provider: Groq (Whisper), Cohere Transcribe, Deepgram, self-hosted Whisper, or any OpenAI-compatible transcription endpoint
 - Any OpenAI-compatible LLM endpoint: Groq, Cerebras, Nebius, OpenAI, Ollama, and more
 - Interactive chat — ask questions about any transcript in natural language
 - AI summarisation of conversations and meetings
@@ -75,7 +75,7 @@ Both ASR and LLM providers are pluggable — choose what fits your setup. Provid
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai` or `cohere` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere` or `deepgram` |
 | `ASR_MODEL` | _(provider default)_ | Model name as the provider expects it |
 | `LLM_BASE_URL` | — | OpenAI-compatible endpoint, e.g. `https://api.groq.com/openai/v1` |
 | `LLM_API_KEY` | _(empty)_ | Key for that endpoint; leave empty for keyless local servers |
@@ -108,7 +108,7 @@ Both ASR and LLM providers are pluggable — choose what fits your setup. Provid
 | Frontend | React 18 + TypeScript + Vite + Tailwind CSS |
 | Backend | FastAPI + SQLAlchemy + PostgreSQL |
 | Workers | Python + yt-dlp + FFmpeg |
-| ASR Providers | Groq (Whisper), Cohere Transcribe, self-hosted Whisper, OpenAI-compatible endpoints |
+| ASR Providers | Groq (Whisper), Cohere Transcribe, Deepgram, self-hosted Whisper, OpenAI-compatible endpoints |
 | LLM Providers | Any OpenAI-compatible API (Groq, Cerebras, Nebius, OpenAI, Ollama, …) |
 | Storage | PostgreSQL 17, S3-compatible object storage |
 | Infrastructure | Docker Compose |
