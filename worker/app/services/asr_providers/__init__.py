@@ -9,6 +9,7 @@ from app.core.config import ASRProvider, Settings
 from app.services.asr_providers.base import Transcription, TranscriptionProvider
 from app.services.asr_providers.cohere import CohereProvider
 from app.services.asr_providers.deepgram import DeepgramProvider
+from app.services.asr_providers.elevenlabs import ElevenLabsProvider
 from app.services.asr_providers.groq import GroqProvider
 from app.services.asr_providers.openai_compatible import OpenAICompatibleProvider
 from app.services.asr_providers.whisper_asr import WhisperASRProvider
@@ -19,6 +20,7 @@ PROVIDERS: dict[ASRProvider, type[TranscriptionProvider]] = {
     ASRProvider.OPENAI: OpenAICompatibleProvider,
     ASRProvider.COHERE: CohereProvider,
     ASRProvider.DEEPGRAM: DeepgramProvider,
+    ASRProvider.ELEVENLABS: ElevenLabsProvider,
 }
 
 
