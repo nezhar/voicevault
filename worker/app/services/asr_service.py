@@ -2,42 +2,24 @@ import os
 import asyncio
 import subprocess
 from typing import Any
-from groq import Groq
-import httpx
 from loguru import logger
 
-from app.core.config import settings, ASRProvider
+from app.core.config import settings
+from app.services.asr_providers import Transcription, create_provider
 from app.services.s3_service import S3Service
 from app.services.audio_conversion_service import AudioConversionService
 from app.services.audio_chunking_service import AudioChunkingService
 
 
 class ASRService:
-    def __init__(self):
-        self.provider = settings.asr_provider
-        self.model = settings.asr_model
-        self.client = None
-        self.whisper_asr_url = None
-        self.openai_asr_url = None
-
-        # Initialize client based on provider
-        if self.provider == ASRProvider.GROQ:
-            if not settings.groq_api_key:
-                raise ValueError("GROQ_API_KEY is required for Groq ASR service")
-            self.client = Groq(api_key=settings.groq_api_key)
-        elif self.provider == ASRProvider.WHISPER_ASR:
-            self.whisper_asr_url = settings.whisper_asr_url
-            logger.info(f"Using whisper-asr-webservice at {self.whisper_asr_url}")
-        elif self.provider == ASRProvider.OPENAI:
-            self.openai_asr_url = settings.openai_asr_url.rstrip("/")
-            logger.info(
-                f"Using OpenAI-compatible ASR endpoint at {self.openai_asr_url}",
-            )
-        else:
-            raise ValueError(f"Unsupported ASR provider: {self.provider}")
+    def __init__(self, provider=None):
+        self.provider = provider or create_provider(settings)
+        # Files above this size are split into chunks; None sends every file whole
+        self.max_upload_bytes = self.provider.max_upload_bytes
 
         logger.info(
-            f"ASR Service initialized with provider: {self.provider}, model: {self.model}",
+            f"ASR Service initialized with provider: {self.provider.describe()}, "
+            f"upload limit: {self._describe_limit()}",
         )
         self._s3_service = None
         self._audio_conversion_service = None
@@ -61,8 +43,18 @@ class ASRService:
     def audio_chunking_service(self):
         """Lazy initialization of audio chunking service"""
         if self._audio_chunking_service is None:
-            self._audio_chunking_service = AudioChunkingService()
+            self._audio_chunking_service = AudioChunkingService(
+                max_chunk_size=self.max_upload_bytes,
+            )
         return self._audio_chunking_service
+
+    def _describe_limit(self) -> str:
+        if self.max_upload_bytes is None:
+            return "none (no chunking)"
+        return f"{self.max_upload_bytes} bytes ({self.max_upload_bytes / (1024 * 1024):.1f} MB)"
+
+    def _exceeds_limit(self, file_size: int) -> bool:
+        return self.max_upload_bytes is not None and file_size > self.max_upload_bytes
 
     async def transcribe_file(
         self,
@@ -115,7 +107,7 @@ class ASRService:
             f"Entry {entry_id}: File size: {file_size} bytes ({file_size / (1024 * 1024):.1f} MB)",
         )
         logger.info(
-            f"Entry {entry_id}: Groq chunk size limit: {settings.max_file_size} bytes ({settings.max_file_size / (1024 * 1024):.1f} MB)",
+            f"Entry {entry_id}: Provider upload limit: {self._describe_limit()}",
         )
 
         # Download file to temporary location
@@ -141,21 +133,10 @@ class ASRService:
             else:
                 logger.info(f"Entry {entry_id}: Using auto language detection")
 
-            # Self-hosted providers have no inherent file limit, so skip chunking
-            if self.provider in (ASRProvider.WHISPER_ASR, ASRProvider.OPENAI):
+            if self._exceeds_limit(file_size):
                 logger.info(
-                    f"Entry {entry_id}: Using {self.provider.value} provider (no chunking needed)",
-                )
-                return await self._transcribe_single_file(
-                    temp_file_path,
-                    entry_id,
-                    language,
-                )
-
-            # Use the actual file size that will be sent to Groq for chunking decision
-            if file_size > settings.max_file_size:
-                logger.info(
-                    f"Entry {entry_id}: File size ({file_size}) exceeds Groq limit ({settings.max_file_size}), using chunked transcription",
+                    f"Entry {entry_id}: File size ({file_size}) exceeds the provider upload limit "
+                    f"({self.max_upload_bytes}), using chunked transcription",
                 )
                 return await self._transcribe_chunked_file(
                     temp_file_path,
@@ -164,7 +145,7 @@ class ASRService:
                 )
             else:
                 logger.info(
-                    f"Entry {entry_id}: File size ({file_size}) is within Groq limits, using direct single API call",
+                    f"Entry {entry_id}: File fits the provider upload limit, using a single API call",
                 )
                 return await self._transcribe_single_file(
                     temp_file_path,
@@ -194,15 +175,13 @@ class ASRService:
     ]:
         """Transcribe a single file that fits within provider limits"""
         try:
-            # Safety check: Verify file size is within Groq limits (only for Groq provider)
+            # Safety check: verify the file fits the provider upload limit
             if os.path.exists(temp_file_path):
                 file_size = os.path.getsize(temp_file_path)
-                if (
-                    self.provider == ASRProvider.GROQ
-                    and file_size > settings.max_file_size
-                ):
+                if self._exceeds_limit(file_size):
                     logger.warning(
-                        f"Entry {entry_id}: File size {file_size} exceeds Groq limit {settings.max_file_size}, falling back to chunking",
+                        f"Entry {entry_id}: File size {file_size} exceeds the provider upload limit "
+                        f"{self.max_upload_bytes}, falling back to chunking",
                     )
                     return await self._transcribe_chunked_file(
                         temp_file_path,
@@ -219,7 +198,6 @@ class ASRService:
                 None,
                 self._transcribe_sync,
                 temp_file_path,
-                None,
                 entry_id,
                 language,
             )
@@ -308,13 +286,13 @@ class ASRService:
                 try:
                     chunk_size = os.path.getsize(chunk_path)
                     logger.info(
-                        f"Entry {entry_id}: Transcribing chunk {i + 1}/{len(chunk_paths)} (size: {chunk_size} bytes, limit: {settings.max_file_size} bytes)",
+                        f"Entry {entry_id}: Transcribing chunk {i + 1}/{len(chunk_paths)} (size: {chunk_size} bytes, limit: {self.max_upload_bytes} bytes)",
                     )
 
                     chunk_duration = await self._probe_audio_duration(chunk_path)
 
                     # Verify chunk size is within limits
-                    if chunk_size > settings.max_file_size:
+                    if self._exceeds_limit(chunk_size):
                         logger.error(
                             f"Entry {entry_id}: Chunk {i + 1} is still too large: {chunk_size} bytes, skipping",
                         )
@@ -323,7 +301,7 @@ class ASRService:
                         continue
 
                     logger.info(
-                        f"Entry {entry_id}: Sending chunk {i + 1}/{len(chunk_paths)} to Groq API (sequential processing)",
+                        f"Entry {entry_id}: Sending chunk {i + 1}/{len(chunk_paths)} to {self.provider.name} (sequential processing)",
                     )
 
                     # Run transcription in executor - SEQUENTIAL, not parallel
@@ -336,7 +314,6 @@ class ASRService:
                         None,
                         self._transcribe_sync,
                         chunk_path,
-                        None,
                         f"{entry_id}_chunk_{i + 1}",
                         language,
                     )
@@ -470,353 +447,11 @@ class ASRService:
     def _transcribe_sync(
         self,
         file_path: str,
-        s3_key: str = None,
-        entry_id: str = None,
+        entry_id: str | None = None,
         language: str | None = None,
-    ) -> tuple[str | None, list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-        """Synchronous transcription returning (text, words, segments).
-
-        Each list element is a dict with timestamps in seconds rounded to
-        millisecond precision. words have shape {"word", "start", "end"} and
-        segments have shape {"text", "start", "end"}. Either list may be None
-        if the provider didn't return that granularity. `language` is an ISO
-        639-1 code that forces detection; None means auto-detect.
-        """
-        if self.provider == ASRProvider.GROQ:
-            return self._transcribe_groq_sync(file_path, entry_id, language)
-        elif self.provider == ASRProvider.WHISPER_ASR:
-            return self._transcribe_whisper_asr_sync(file_path, entry_id, language)
-        elif self.provider == ASRProvider.OPENAI:
-            return self._transcribe_openai_sync(file_path, entry_id, language)
-        else:
-            raise ValueError(f"Unsupported ASR provider: {self.provider}")
-
-    @staticmethod
-    def _normalize_word_entry(raw: dict[str, Any]) -> dict[str, Any] | None:
-        """Normalize a single word entry from a provider into our canonical shape."""
-        token = raw.get("word") if "word" in raw else raw.get("text")
-        if token is None:
-            return None
-        try:
-            start = float(raw["start"])
-            end = float(raw["end"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        # Round to millisecond precision for consistency across providers
-        return {
-            "word": str(token),
-            "start": round(start, 3),
-            "end": round(end, 3),
-        }
-
-    @staticmethod
-    def _normalize_segment_entry(raw: dict[str, Any]) -> dict[str, Any] | None:
-        """Normalize a segment entry into {"text", "start", "end"}."""
-        text = raw.get("text")
-        if text is None:
-            return None
-        try:
-            start = float(raw["start"])
-            end = float(raw["end"])
-        except (KeyError, TypeError, ValueError):
-            return None
-        cleaned = str(text).strip()
-        if not cleaned:
-            return None
-        return {
-            "text": cleaned,
-            "start": round(start, 3),
-            "end": round(end, 3),
-        }
-
-    def _transcribe_groq_sync(
-        self,
-        file_path: str,
-        entry_id: str = None,
-        language: str | None = None,
-    ) -> tuple[str | None, list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-        """Synchronous Groq transcription with word-level timestamps"""
-        try:
-            # File is already in Groq-compatible format (MP3) after conversion
-            file_size = os.path.getsize(file_path)
-            logger.info(
-                f"Entry {entry_id or 'unknown'}: Sending file to Groq - path: {file_path}, size: {file_size} bytes",
-            )
-
-            # Check the actual file type using the file command (if available)
-            try:
-                import shutil
-
-                # Check if 'file' command is available
-                if shutil.which("file"):
-                    result = subprocess.run(
-                        ["file", "-b", "--mime-type", file_path],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                    )
-                    if result.returncode == 0:
-                        detected_type = result.stdout.strip()
-                        logger.info(
-                            f"Entry {entry_id or 'unknown'}: Detected file type: {detected_type}",
-                        )
-                    else:
-                        logger.debug(
-                            f"Entry {entry_id or 'unknown'}: Could not detect file type with 'file' command",
-                        )
-                else:
-                    logger.debug(
-                        f"Entry {entry_id or 'unknown'}: 'file' command not available, proceeding with MP3 assumption",
-                    )
-            except Exception as e:
-                logger.debug(
-                    f"Entry {entry_id or 'unknown'}: File type detection skipped: {str(e)}",
-                )
-
-            with open(file_path, "rb") as audio_file:
-                # Create a file-like object with proper filename for Groq
-                # Groq needs the filename to detect the format properly
-                file_name = f"audio_{entry_id or 'unknown'}.mp3"
-                logger.info(
-                    f"Entry {entry_id or 'unknown'}: Sending to Groq with filename: {file_name}",
-                )
-
-                # Request verbose_json with both word- and segment-level
-                # timestamps so we can fall back to segments when callers don't
-                # need or have word-level granularity.
-                groq_kwargs: dict[str, Any] = {
-                    "file": (file_name, audio_file, "audio/mpeg"),
-                    "model": self.model,
-                    "response_format": "verbose_json",
-                    "timestamp_granularities": ["word", "segment"],
-                    "temperature": 0.0,
-                }
-                if language:
-                    groq_kwargs["language"] = language
-                transcription = self.client.audio.transcriptions.create(**groq_kwargs)
-
-                text: str | None = None
-                raw_words: list[Any] = []
-                raw_segments: list[Any] = []
-
-                if hasattr(transcription, "text"):
-                    text = transcription.text.strip() if transcription.text else None
-                    raw_words = list(getattr(transcription, "words", None) or [])
-                    raw_segments = list(getattr(transcription, "segments", None) or [])
-                elif isinstance(transcription, dict):
-                    text = (transcription.get("text") or "").strip() or None
-                    raw_words = list(transcription.get("words") or [])
-                    raw_segments = list(transcription.get("segments") or [])
-                elif isinstance(transcription, str):
-                    text = transcription.strip() or None
-
-                def _coerce(item: Any) -> dict[str, Any] | None:
-                    if hasattr(item, "model_dump"):
-                        return item.model_dump()
-                    if hasattr(item, "dict"):
-                        return item.dict()
-                    return item if isinstance(item, dict) else None
-
-                normalized_words: list[dict[str, Any]] = []
-                for w in raw_words:
-                    coerced = _coerce(w)
-                    if coerced is None:
-                        continue
-                    norm = self._normalize_word_entry(coerced)
-                    if norm is not None:
-                        normalized_words.append(norm)
-
-                normalized_segments: list[dict[str, Any]] = []
-                for s in raw_segments:
-                    coerced = _coerce(s)
-                    if coerced is None:
-                        continue
-                    norm = self._normalize_segment_entry(coerced)
-                    if norm is not None:
-                        normalized_segments.append(norm)
-
-                return text, (normalized_words or None), (normalized_segments or None)
-
-        except Exception as e:
-            logger.error(f"Groq API error: {str(e)}")
-            raise
-
-    def _openai_headers(self) -> dict[str, str]:
-        """Auth headers for the OpenAI-compatible endpoint (empty when no key)."""
-        api_key = settings.openai_asr_api_key
-        return {"Authorization": f"Bearer {api_key}"} if api_key else {}
-
-    def _transcribe_openai_sync(
-        self,
-        file_path: str,
-        entry_id: str = None,
-        language: str | None = None,
-    ) -> tuple[str | None, list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-        """Synchronous transcription against an OpenAI-compatible endpoint.
-
-        Targets POST {base}/v1/audio/transcriptions with a multipart `file`
-        field, as served by the OpenAI API and by self-hosted servers such as
-        whisper.cpp's whisper-server run with
-        --inference-path /v1/audio/transcriptions.
-        """
-        url = f"{self.openai_asr_url}/v1/audio/transcriptions"
-        try:
-            file_size = os.path.getsize(file_path)
-            logger.info(
-                f"Entry {entry_id or 'unknown'}: Sending file to {url} - "
-                f"path: {file_path}, size: {file_size} bytes",
-            )
-
-            with open(file_path, "rb") as audio_file:
-                file_name = os.path.basename(file_path)
-                files = {"file": (file_name, audio_file, "audio/mpeg")}
-                # verbose_json carries segment- and word-level timestamps.
-                data = {
-                    "model": self.model,
-                    "response_format": "verbose_json",
-                }
-                if language:
-                    data["language"] = language
-
-                response = httpx.post(
-                    url,
-                    files=files,
-                    data=data,
-                    headers=self._openai_headers(),
-                    timeout=600.0,  # Long timeout for large files
-                )
-                response.raise_for_status()
-
-                try:
-                    payload = response.json()
-                except ValueError:
-                    # Some servers fall back to plain text output.
-                    transcript = response.text.strip()
-                    logger.warning(
-                        f"Entry {entry_id or 'unknown'}: OpenAI-compatible ASR returned non-JSON output, "
-                        "word- and segment-level timestamps unavailable",
-                    )
-                    return (transcript or None), None, None
-
-                text = (payload.get("text") or "").strip() or None
-                normalized_words: list[dict[str, Any]] = []
-                normalized_segments: list[dict[str, Any]] = []
-
-                for segment in payload.get("segments") or []:
-                    seg_norm = self._normalize_segment_entry(segment)
-                    if seg_norm is not None:
-                        normalized_segments.append(seg_norm)
-                    for raw_word in segment.get("words") or []:
-                        word_norm = self._normalize_word_entry(raw_word)
-                        if word_norm is not None:
-                            normalized_words.append(word_norm)
-
-                # The OpenAI API returns words at the top level rather than
-                # nested inside segments; whisper.cpp nests them.
-                if not normalized_words:
-                    for raw_word in payload.get("words") or []:
-                        word_norm = self._normalize_word_entry(raw_word)
-                        if word_norm is not None:
-                            normalized_words.append(word_norm)
-
-                logger.info(
-                    f"Entry {entry_id or 'unknown'}: OpenAI-compatible transcription completed "
-                    f"({len(text) if text else 0} characters, {len(normalized_words)} words, "
-                    f"{len(normalized_segments)} segments)",
-                )
-                return text, (normalized_words or None), (normalized_segments or None)
-
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                f"OpenAI-compatible ASR HTTP error: {e.response.status_code} - {e.response.text}",
-            )
-            raise
-        except httpx.RequestError as e:
-            logger.error(f"OpenAI-compatible ASR request error: {str(e)}")
-            raise
-        except Exception as e:
-            logger.error(f"OpenAI-compatible ASR error: {str(e)}")
-            raise
-
-    def _transcribe_whisper_asr_sync(
-        self,
-        file_path: str,
-        entry_id: str = None,
-        language: str | None = None,
-    ) -> tuple[str | None, list[dict[str, Any]] | None, list[dict[str, Any]] | None]:
-        """Synchronous whisper-asr-webservice transcription with word-level timestamps"""
-        try:
-            file_size = os.path.getsize(file_path)
-            logger.info(
-                f"Entry {entry_id or 'unknown'}: Sending file to whisper-asr-webservice - path: {file_path}, size: {file_size} bytes",
-            )
-
-            with open(file_path, "rb") as audio_file:
-                file_name = os.path.basename(file_path)
-                files = {"audio_file": (file_name, audio_file, "audio/mpeg")}
-                # Request JSON output with word-level timestamps.
-                params = {
-                    "output": "json",
-                    "encode": "true",
-                    "word_timestamps": "true",
-                }
-                if language:
-                    params["language"] = language
-
-                logger.info(
-                    f"Entry {entry_id or 'unknown'}: Sending to whisper-asr-webservice at {self.whisper_asr_url}/asr",
-                )
-
-                response = httpx.post(
-                    f"{self.whisper_asr_url}/asr",
-                    files=files,
-                    params=params,
-                    timeout=600.0,  # Long timeout for large files
-                )
-                response.raise_for_status()
-
-                try:
-                    payload = response.json()
-                except ValueError:
-                    # Older whisper-asr-webservice builds may not honor output=json;
-                    # fall back to raw text without timing data.
-                    transcript = response.text.strip()
-                    logger.warning(
-                        f"Entry {entry_id or 'unknown'}: whisper-asr-webservice returned non-JSON output, "
-                        "word- and segment-level timestamps unavailable",
-                    )
-                    return (transcript or None), None, None
-
-                text = (payload.get("text") or "").strip() or None
-                normalized_words: list[dict[str, Any]] = []
-                normalized_segments: list[dict[str, Any]] = []
-                for segment in payload.get("segments") or []:
-                    seg_norm = self._normalize_segment_entry(segment)
-                    if seg_norm is not None:
-                        normalized_segments.append(seg_norm)
-                    for raw_word in segment.get("words") or []:
-                        word_norm = self._normalize_word_entry(raw_word)
-                        if word_norm is not None:
-                            normalized_words.append(word_norm)
-
-                logger.info(
-                    f"Entry {entry_id or 'unknown'}: whisper-asr-webservice transcription completed "
-                    f"({len(text) if text else 0} characters, {len(normalized_words)} words, "
-                    f"{len(normalized_segments)} segments)",
-                )
-                return text, (normalized_words or None), (normalized_segments or None)
-
-        except httpx.HTTPStatusError as e:
-            logger.error(
-                f"whisper-asr-webservice HTTP error: {e.response.status_code} - {e.response.text}",
-            )
-            raise
-        except httpx.RequestError as e:
-            logger.error(f"whisper-asr-webservice request error: {str(e)}")
-            raise
-        except Exception as e:
-            logger.error(f"whisper-asr-webservice error: {str(e)}")
-            raise
+    ) -> Transcription:
+        """Transcribe one file with the configured provider (blocking)."""
+        return self.provider.transcribe(file_path, language, entry_id)
 
     def validate_audio_file(self, s3_key: str) -> tuple[bool, str | None]:
         """Validate audio file in S3 for transcription - allows large files for chunking"""
@@ -835,7 +470,7 @@ class ASRService:
                     f"ASR validation - max_upload_size: {settings.max_upload_size} bytes ({settings.max_upload_size / (1024 * 1024):.1f} MB)",
                 )
                 logger.info(
-                    f"ASR validation - max_file_size (Groq chunk): {settings.max_file_size} bytes ({settings.max_file_size / (1024 * 1024):.1f} MB)",
+                    f"ASR validation - provider upload limit: {self._describe_limit()}",
                 )
 
             # Use audio conversion service for format validation only
@@ -884,7 +519,7 @@ class ASRService:
                     )
                     return False, validation_error
 
-            # Note: We do NOT validate file size against Groq limits here
+            # Note: We do NOT validate file size against the provider upload limit here
             # Large files will be automatically chunked during transcription
             # Only the audio conversion service validates against max_upload_size
 
@@ -899,7 +534,7 @@ class ASRService:
             return False, error_msg
 
     def get_supported_formats(self) -> list[str]:
-        """Get list of supported input formats (can be converted to MP3 for Groq)"""
+        """Get list of supported input formats (can be converted to MP3)"""
         return self.audio_conversion_service.get_supported_input_formats()
 
     def is_permanent_error(self, error_message: str) -> bool:
@@ -934,59 +569,16 @@ class ASRService:
         """Check if ASR provider, audio conversion, and chunking services are accessible"""
 
         try:
-            # Check provider-specific health
-            if self.provider == ASRProvider.GROQ:
-                provider_healthy = (
-                    self.client is not None and settings.groq_api_key is not None
-                )
-                if not provider_healthy:
-                    logger.error("Groq API client is not properly initialized")
-            elif self.provider == ASRProvider.WHISPER_ASR:
-                # Check if whisper-asr-webservice is reachable
-                try:
-                    response = httpx.get(f"{self.whisper_asr_url}/", timeout=10.0)
-                    provider_healthy = response.status_code == 200
-                    if not provider_healthy:
-                        logger.error(
-                            f"whisper-asr-webservice returned status {response.status_code}",
-                        )
-                except Exception as e:
-                    logger.error(f"whisper-asr-webservice not reachable: {str(e)}")
-                    provider_healthy = False
-            elif self.provider == ASRProvider.OPENAI:
-                # whisper.cpp's server exposes /health; the hosted OpenAI API and
-                # most compatible servers expose /v1/models. Either one counts.
-                provider_healthy = False
-                for path in ("/health", "/v1/models"):
-                    try:
-                        response = httpx.get(
-                            f"{self.openai_asr_url}{path}",
-                            headers=self._openai_headers(),
-                            timeout=10.0,
-                        )
-                        if response.status_code == 200:
-                            provider_healthy = True
-                            break
-                    except Exception as e:
-                        logger.debug(
-                            f"OpenAI-compatible ASR probe {path} failed: {str(e)}",
-                        )
-                if not provider_healthy:
-                    logger.error(
-                        f"OpenAI-compatible ASR endpoint not reachable at {self.openai_asr_url}",
-                    )
-            else:
-                provider_healthy = False
-                logger.error(f"Unknown ASR provider: {self.provider}")
+            provider_healthy = self.provider.health_check()
 
             # Check if audio conversion service is healthy (FFmpeg available)
             conversion_healthy = await self.audio_conversion_service.health_check()
 
-            # Check if chunking service is healthy (FFmpeg available) - only needed for Groq
-            if self.provider == ASRProvider.GROQ:
+            # Chunking (FFmpeg) is only needed when the provider has an upload limit
+            if self.max_upload_bytes is not None:
                 chunking_healthy = await self.audio_chunking_service.health_check()
             else:
-                chunking_healthy = True  # Not needed for whisper-asr-webservice
+                chunking_healthy = True
 
             if not conversion_healthy:
                 logger.error("Audio conversion service is not healthy")
