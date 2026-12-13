@@ -93,7 +93,7 @@ docker compose -f compose.prod.yml down --volumes --remove-orphans
 
 For detailed setup walkthroughs for alternative providers, see [docs/configuration.md](configuration.md):
 
-- [Using self-hosted Whisper ASR](configuration.md#using-self-hosted-whisper)
+- [Self-hosted ASR models](configuration.md#self-hosted-models) and [remote ASR providers](configuration.md#remote-providers)
 - [Configuring the LLM endpoint, including local Ollama](configuration.md#llm-provider)
 
 ## Troubleshooting
