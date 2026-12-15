@@ -3,11 +3,11 @@
 ## Local Development
 
 ```bash
-git clone https://github.com/your-username/voicevault.git
+git clone https://github.com/nezhar/voicevault.git
 cd voicevault
 cp .env.example .env
 # Edit .env — set GROQ_API_KEY (or configure an alternative provider)
-# Uses published images from ghcr.io/nezhar by default; add --build to rebuild locally.
+# Uses published images from ghcr.io/nezhar/voicevault by default; add --build to rebuild locally.
 docker compose up
 ```
 
@@ -42,11 +42,11 @@ The production environment template points `REGISTRY` at the maintained GitHub C
 
 | Service | Image |
 |---------|-------|
-| Frontend | `ghcr.io/nezhar/voicevault-ui:latest` |
-| API | `ghcr.io/nezhar/voicevault-api:latest` |
-| Worker | `ghcr.io/nezhar/voicevault-worker:latest` |
+| Frontend | `ghcr.io/nezhar/voicevault/voicevault-ui:latest` |
+| API | `ghcr.io/nezhar/voicevault/voicevault-api:latest` |
+| Worker | `ghcr.io/nezhar/voicevault/voicevault-worker:latest` |
 
-Pin `VERSION` to a release tag such as `0.4.0` when you need repeatable deployments.
+Pin `VERSION` to a release tag such as `0.5.0` when you need repeatable deployments. The `next` tag tracks the `main` branch.
 
 ```bash
 docker compose -f compose.prod.yml pull
