@@ -14,6 +14,7 @@ class ASRProvider(str, Enum):
     OPENAI = "openai"
     COHERE = "cohere"
     DEEPGRAM = "deepgram"
+    ELEVENLABS = "elevenlabs"
 
 
 class Settings(BaseSettings):
@@ -84,6 +85,11 @@ class Settings(BaseSettings):
     deepgram_api_url: str = "https://api.deepgram.com"
     # Exclude requests from Deepgram's Model Improvement Program (no retention)
     deepgram_mip_opt_out: bool = False
+
+    # ElevenLabs Scribe (only if ASR_PROVIDER=elevenlabs). Data residency
+    # workspaces use their own host, e.g. https://api.eu.residency.elevenlabs.io
+    elevenlabs_api_key: str | None = None
+    elevenlabs_api_url: str = "https://api.elevenlabs.io"
 
     # Logging
     log_level: str = "INFO"
