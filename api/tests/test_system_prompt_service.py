@@ -142,6 +142,14 @@ class SystemPromptServiceTests(TestCase):
         self.assertIn("{speakers}", chat_default)
         self.assertIn("{additional_context}", chat_default)
 
+    def test_default_summary_prompt_names_the_entry_and_its_metadata(self):
+        summary_default = DEFAULT_PROMPTS["summary"]
+        self.assertIn("{entry_title}", summary_default)
+        self.assertIn("{speakers}", summary_default)
+        self.assertIn("{additional_context}", summary_default)
+        # The transcript is the user message, not part of the summary prompt
+        self.assertNotIn("{transcript}", summary_default)
+
     def test_render_prompt_substitutes_all_four_placeholders(self):
         db = MagicMock()
         service = SystemPromptService(db)

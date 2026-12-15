@@ -23,6 +23,9 @@ DEFAULT_PROMPTS: dict[str, str] = {
     ),
     "summary": (
         "You are an expert analyst summarizing voice transcripts.\n"
+        'The user message is the transcript of "{entry_title}".\n\n'
+        "Speakers: {speakers}\n"
+        "Additional context: {additional_context}\n\n"
         "Produce a structured summary with these sections:\n\n"
         "**Key Points** - the 3-5 most important topics discussed\n"
         "**Decisions Made** - concrete decisions or conclusions reached\n"
