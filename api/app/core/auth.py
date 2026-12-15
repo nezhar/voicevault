@@ -302,7 +302,8 @@ def require_templates_manage(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> User:
-    """Gate for writes to /api/prompt-templates (404 like the admin area)."""
+    """Gate for writes to /api/prompt-templates and all of /api/system-prompts
+    (404 like the admin area)."""
 
     return _require_admin_capability(
         request,

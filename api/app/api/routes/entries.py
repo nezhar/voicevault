@@ -28,6 +28,7 @@ from app.models.schemas import (
 from app.services.entry_service import EntryService
 from app.services.s3_service import S3Service
 from app.services.chat_service import ChatService
+from app.services.system_prompt_service import SystemPromptService
 from app.services.entry_metrics import parse_json_list
 from app.services.subtitle_service import (
     SRT_ENCODING,
@@ -536,6 +537,7 @@ async def chat_with_entry(
             entry=entry,
             user_message=chat_request.message,
             conversation_history=conversation_history,
+            system_prompt=SystemPromptService(db).render_prompt("chat", entry),
         )
 
         return ChatResponse(
@@ -741,7 +743,10 @@ async def generate_entry_summary(
 
     try:
         # Generate summary
-        summary = await chat_service.generate_summary(entry)
+        summary = await chat_service.generate_summary(
+            entry,
+            system_prompt=SystemPromptService(db).render_prompt("summary", entry),
+        )
 
         # Update entry with summary
         entry_service.update_entry_summary(entry_id, summary)

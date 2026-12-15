@@ -118,7 +118,8 @@ CATALOG: dict[Capability, CapabilityInfo] = {
     Capability.TEMPLATES_MANAGE: CapabilityInfo(
         "Manage prompt templates",
         "Templates",
-        "Create, edit and delete the shared prompt templates.",
+        "Create, edit and delete the shared prompt templates, "
+        "and edit the chat and summary system prompts.",
         False,
     ),
     Capability.TOKENS_CREATE: CapabilityInfo(
@@ -204,6 +205,9 @@ ROUTE_POLICY: dict[tuple[str, str], Rule] = {
     ("POST", "/api/prompt-templates/"): C.TEMPLATES_MANAGE,
     ("PUT", "/api/prompt-templates/{template_id}"): C.TEMPLATES_MANAGE,
     ("DELETE", "/api/prompt-templates/{template_id}"): C.TEMPLATES_MANAGE,
+    ("GET", "/api/system-prompts/"): C.TEMPLATES_MANAGE,
+    ("PUT", "/api/system-prompts/{task}"): C.TEMPLATES_MANAGE,
+    ("POST", "/api/system-prompts/{task}/reset"): C.TEMPLATES_MANAGE,
     ("POST", "/api/projects/"): C.PROJECTS_CREATE,
     ("GET", "/api/projects/"): Marker.OPEN,
     ("GET", "/api/projects/{project_id}"): Marker.OPEN,
