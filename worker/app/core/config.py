@@ -13,6 +13,7 @@ class ASRProvider(str, Enum):
     WHISPER_ASR = "whisper_asr"
     OPENAI = "openai"
     COHERE = "cohere"
+    DEEPGRAM = "deepgram"
 
 
 class Settings(BaseSettings):
@@ -76,6 +77,13 @@ class Settings(BaseSettings):
     # Cohere Transcribe (only if ASR_PROVIDER=cohere)
     cohere_api_key: str | None = None
     cohere_api_url: str = "https://api.cohere.com"
+
+    # Deepgram (only if ASR_PROVIDER=deepgram). Regional hosts such as
+    # https://api.eu.deepgram.com keep processing in that region.
+    deepgram_api_key: str | None = None
+    deepgram_api_url: str = "https://api.deepgram.com"
+    # Exclude requests from Deepgram's Model Improvement Program (no retention)
+    deepgram_mip_opt_out: bool = False
 
     # Logging
     log_level: str = "INFO"

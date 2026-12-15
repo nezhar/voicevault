@@ -115,8 +115,8 @@ behind a hosted API ([remote providers](#remote-providers)).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai` or `cohere` |
-| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, not used by `whisper_asr` |
+| `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere` or `deepgram` |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
@@ -124,6 +124,9 @@ behind a hosted API ([remote providers](#remote-providers)).
 | `OPENAI_ASR_API_KEY` | — | Optional bearer token for `ASR_PROVIDER=openai`; leave empty for self-hosted servers |
 | `COHERE_API_KEY` | — | Required when `ASR_PROVIDER=cohere` |
 | `COHERE_API_URL` | `https://api.cohere.com` | Cohere API base URL, e.g. for a dedicated Model Vault deployment |
+| `DEEPGRAM_API_KEY` | — | Required when `ASR_PROVIDER=deepgram` |
+| `DEEPGRAM_API_URL` | `https://api.deepgram.com` | Deepgram API base URL, e.g. `https://api.eu.deepgram.com` to keep processing in the EU |
+| `DEEPGRAM_MIP_OPT_OUT` | `false` | `true` excludes requests from Deepgram's Model Improvement Program, so Deepgram keeps no audio or transcripts |
 
 ### Large files
 
@@ -137,6 +140,7 @@ shifts the timestamps of each chunk back to its position in the original audio.
 | `whisper_asr` | none |
 | `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API |
 | `cohere` | 25 MB |
+| `deepgram` | 2 GB |
 
 `ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
 tier.
@@ -233,6 +237,27 @@ ASR_MODEL=cohere-transcribe-2.0  # default; cohere-transcribe-2.0-nano is smalle
 - The first-generation models, `cohere-transcribe-03-2026` and `cohere-transcribe-arabic-07-2026`,
   still work but have no timestamps and no language detection: entries without a language fail with
   a permanent error
+
+#### Deepgram
+
+[Deepgram](https://developers.deepgram.com/docs/pre-recorded-audio) transcribes pre-recorded audio
+with its Nova models. Create an API key in the [Deepgram console](https://console.deepgram.com/), then:
+
+```bash
+ASR_PROVIDER=deepgram
+DEEPGRAM_API_KEY=...
+ASR_MODEL=nova-3  # default
+```
+
+- The entry language is sent when set; otherwise Deepgram detects it (`detect_language=true`)
+- Requests use `smart_format` (punctuation, casing, numbers) and `paragraphs`: words come with
+  timestamps and the sentences of each paragraph become the segments
+- The API accepts files up to 2 GB, so chunking is practically never needed
+- `DEEPGRAM_API_URL=https://api.eu.deepgram.com` keeps processing in the EU; there are also regional
+  hosts for the US, Australia and India
+- Deepgram keeps audio and transcripts of requests in its Model Improvement Program by default, in
+  exchange for a lower price. `DEEPGRAM_MIP_OPT_OUT=true` opts every request out, so nothing is
+  retained after the response
 
 ## LLM Provider
 

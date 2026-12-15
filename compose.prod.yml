@@ -107,6 +107,9 @@ services:
       - GROQ_API_KEY=${GROQ_API_KEY}
       - COHERE_API_KEY=${COHERE_API_KEY:-}
       - COHERE_API_URL=${COHERE_API_URL:-https://api.cohere.com}
+      - DEEPGRAM_API_KEY=${DEEPGRAM_API_KEY:-}
+      - DEEPGRAM_API_URL=${DEEPGRAM_API_URL:-https://api.deepgram.com}
+      - DEEPGRAM_MIP_OPT_OUT=${DEEPGRAM_MIP_OPT_OUT:-false}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - S3_ENDPOINT_URL=${S3_ENDPOINT_URL}
       - S3_ACCESS_KEY=${S3_ACCESS_KEY}
