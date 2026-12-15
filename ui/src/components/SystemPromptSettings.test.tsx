@@ -164,6 +164,59 @@ describe('SystemPromptSettings', () => {
     });
   });
 
+  it('keeps the edits and shows an error when a reset fails', async () => {
+    const onReset = vi.fn().mockRejectedValue(new Error('network down'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(
+      <SystemPromptSettings
+        prompts={mockPrompts}
+        isLoading={false}
+        error={null}
+        onUpdate={vi.fn()}
+        onReset={onReset}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'my edit' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /reset/i })[0]);
+
+    expect(await screen.findByText('Failed to reset. Please try again.')).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('my edit');
+    expect(screen.getAllByRole('button', { name: /save/i })[0]).not.toBeDisabled();
+  });
+
+  it('keeps unsaved edits in one card when the other prompt is saved', () => {
+    const { rerender } = render(
+      <SystemPromptSettings
+        prompts={mockPrompts}
+        isLoading={false}
+        error={null}
+        onUpdate={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'chat draft' } });
+
+    rerender(
+      <SystemPromptSettings
+        prompts={[
+          mockPrompts[0],
+          { ...mockPrompts[1], body: 'Saved summary', updated_at: '2026-04-10T00:00:00Z' },
+        ]}
+        isLoading={false}
+        error={null}
+        onUpdate={vi.fn()}
+        onReset={vi.fn()}
+      />,
+    );
+
+    const textareas = screen.getAllByRole('textbox');
+    expect(textareas[0]).toHaveValue('chat draft');
+    expect(textareas[1]).toHaveValue('Saved summary');
+  });
+
   it('does not call onReset when Reset is cancelled', () => {
     const onReset = vi.fn();
     window.confirm = vi.fn().mockReturnValue(false);

@@ -39,6 +39,8 @@ interface SystemPromptSettingsProps {
 
 interface CardState {
   body: string;
+  // The server version this card was loaded from
+  updatedAt: string;
   dirty: boolean;
   saving: boolean;
   saveError: string | null;
@@ -54,16 +56,25 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
   const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
 
   useEffect(() => {
-    const initial: Record<string, CardState> = {};
-    for (const prompt of prompts) {
-      initial[prompt.task] = {
-        body: prompt.body,
-        dirty: false,
-        saving: false,
-        saveError: null,
-      };
-    }
-    setCardStates(initial);
+    // Reload only the cards whose prompt changed on the server, so saving or
+    // resetting one prompt keeps unsaved edits in the other.
+    setCardStates((prev) => {
+      const next: Record<string, CardState> = {};
+      for (const prompt of prompts) {
+        const current = prev[prompt.task];
+        next[prompt.task] =
+          current && current.updatedAt === prompt.updated_at
+            ? current
+            : {
+                body: prompt.body,
+                updatedAt: prompt.updated_at,
+                dirty: false,
+                saving: false,
+                saveError: null,
+              };
+      }
+      return next;
+    });
   }, [prompts]);
 
   const handleChange = (task: string, value: string) => {
@@ -111,10 +122,19 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
 
     try {
       await onReset(task);
-    } finally {
       setCardStates((prev) => ({
         ...prev,
         [task]: { ...prev[task], saving: false, dirty: false },
+      }));
+    } catch (err) {
+      // Nothing was reset: keep the edits and say so
+      setCardStates((prev) => ({
+        ...prev,
+        [task]: {
+          ...prev[task],
+          saving: false,
+          saveError: errorFrom(err, 'Failed to reset. Please try again.'),
+        },
       }));
     }
   };
