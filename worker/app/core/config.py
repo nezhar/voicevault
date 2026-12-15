@@ -12,6 +12,7 @@ class ASRProvider(str, Enum):
     GROQ = "groq"
     WHISPER_ASR = "whisper_asr"
     OPENAI = "openai"
+    COHERE = "cohere"
 
 
 class Settings(BaseSettings):
@@ -71,6 +72,10 @@ class Settings(BaseSettings):
 
     # API Keys (Groq Whisper transcription when ASR_PROVIDER=groq)
     groq_api_key: str | None = None
+
+    # Cohere Transcribe (only if ASR_PROVIDER=cohere)
+    cohere_api_key: str | None = None
+    cohere_api_url: str = "https://api.cohere.com"
 
     # Logging
     log_level: str = "INFO"

@@ -215,7 +215,7 @@ S3_SECRET_KEY=minioadmin
 S3_BUCKET_NAME=voicevault
 
 # Provider Configuration
-ASR_PROVIDER=groq                        # Options: groq, whisper_asr, openai
+ASR_PROVIDER=groq                        # Options: groq, whisper_asr, openai, cohere
 ASR_MODEL=                               # Empty: provider default (Groq: whisper-large-v3-turbo)
 
 # Whisper ASR Webservice Configuration (only needed if ASR_PROVIDER=whisper_asr)
@@ -350,9 +350,10 @@ The system uses dynamic provider initialization:
 
 **ASR Service** (`/worker/app/services/asr_service.py` + `/worker/app/services/asr_providers/`):
 - `ASR_PROVIDER` selects a provider class from `asr_providers.PROVIDERS`: `groq` (Groq cloud API),
-  `whisper_asr` (self-hosted whisper-asr-webservice) or `openai` (any `POST /v1/audio/transcriptions` server)
-- A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`,
-  and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
+  `whisper_asr` (self-hosted whisper-asr-webservice), `openai` (any `POST /v1/audio/transcriptions` server)
+  or `cohere` (Cohere Transcribe; word timestamps only, `language=auto` when the entry has none)
+- A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`
+  (optionally `validate_request(language)`, checked before download and chunking), and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
   (`asr_providers/base.py`; shared helpers `normalize_word`, `normalize_segment`, `parse_whisper_json`).
   New provider: own module, `ASRProvider` enum value in `app/core/config.py`, entry in `PROVIDERS`,
   env vars passed to `worker-asr` in both compose files, tests in `worker/tests`
