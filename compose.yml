@@ -119,6 +119,7 @@ services:
       - WHISPER_ASR_URL=${WHISPER_ASR_URL:-http://localhost:9000}
       - OPENAI_ASR_URL=${OPENAI_ASR_URL:-http://localhost:8090}
       - OPENAI_ASR_API_KEY=${OPENAI_ASR_API_KEY:-}
+      - OPENAI_ASR_TIMESTAMPS=${OPENAI_ASR_TIMESTAMPS:-segment}
       - GROQ_API_KEY=${GROQ_API_KEY}
       - COHERE_API_KEY=${COHERE_API_KEY:-}
       - COHERE_API_URL=${COHERE_API_URL:-https://api.cohere.com}

@@ -350,7 +350,8 @@ The system uses dynamic provider initialization:
 
 **ASR Service** (`/worker/app/services/asr_service.py` + `/worker/app/services/asr_providers/`):
 - `ASR_PROVIDER` selects a provider class from `asr_providers.PROVIDERS`: `groq` (Groq cloud API),
-  `whisper_asr` (self-hosted whisper-asr-webservice), `openai` (any `POST /v1/audio/transcriptions` server),
+  `whisper_asr` (self-hosted whisper-asr-webservice), `openai` (any `POST /v1/audio/transcriptions` server,
+  incl. Mistral Voxtral and vLLM; `OPENAI_ASR_TIMESTAMPS` sets `timestamp_granularities[]`, `none` = plain `json`),
   `cohere` (Cohere Transcribe; word timestamps only, `language=auto` when the entry has none),
   `deepgram` (`/v1/listen` with the raw MP3; paragraph sentences become segments),
   `elevenlabs` (Scribe; word timestamps only, spacing and audio event tokens dropped)
