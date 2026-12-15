@@ -14,6 +14,7 @@ from app.api.routes import (
     oauth,
     projects,
     prompt_templates,
+    system_prompts,
     uploads,
 )
 from app.core.config import (
@@ -27,6 +28,7 @@ from app.scripts.backfill_entry_metrics import run_on_startup
 from app.services.oauth_service import OAuthService
 from app.services.permission_service import PermissionService
 from app.services.prompt_template_service import PromptTemplateService
+from app.services.system_prompt_service import SystemPromptService
 from app.services.user_service import UserService
 
 
@@ -43,6 +45,7 @@ async def lifespan(app: FastAPI):
         db = SessionLocal()
         try:
             PromptTemplateService(db).seed_defaults_if_empty()
+            SystemPromptService(db).seed_defaults()
             permissions = PermissionService(db)
             permissions.seed_defaults()
             permissions.convert_legacy_tokens()
@@ -126,6 +129,11 @@ app.include_router(
     prompt_templates.router,
     prefix="/api/prompt-templates",
     tags=["prompt-templates"],
+)
+app.include_router(
+    system_prompts.router,
+    prefix="/api/system-prompts",
+    tags=["system-prompts"],
 )
 app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
 app.include_router(admin.router, prefix="/api/admin", tags=["admin"])

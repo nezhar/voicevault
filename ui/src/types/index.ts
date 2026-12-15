@@ -119,6 +119,12 @@ export interface PromptTemplateUpdate {
   is_active?: boolean;
 }
 
+export interface SystemPrompt {
+  task: 'chat' | 'summary';
+  body: string;
+  updated_at: string;
+}
+
 export type AuthMode = 'none' | 'token' | 'oidc';
 
 export interface AuthConfig {

@@ -3,18 +3,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { User } from './types';
 
-const { getEntries, getPromptTemplates, listProjects, authState } = vi.hoisted(() => ({
-  getEntries: vi.fn(),
-  getPromptTemplates: vi.fn(),
-  listProjects: vi.fn(),
-  authState: { user: null as User | null },
-}));
+const { getEntries, getPromptTemplates, getSystemPrompts, listProjects, authState } = vi.hoisted(
+  () => ({
+    getEntries: vi.fn(),
+    getPromptTemplates: vi.fn(),
+    getSystemPrompts: vi.fn(),
+    listProjects: vi.fn(),
+    authState: { user: null as User | null },
+  }),
+);
 
 vi.mock('./services/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./services/api')>();
   return {
     ...actual,
-    entryApi: { ...actual.entryApi, getEntries, getPromptTemplates },
+    entryApi: { ...actual.entryApi, getEntries, getPromptTemplates, getSystemPrompts },
     projectApi: { ...actual.projectApi, list: listProjects },
   };
 });
@@ -40,33 +43,35 @@ const member: User = {
 
 const admin: User = { ...member, id: 'u2', email: 'ada@corp.com', is_admin: true };
 
-const templateButton = () =>
-  screen.queryByRole('button', { name: 'Open prompt template settings' });
+const settingsButton = () => screen.queryByRole('button', { name: 'Open settings' });
 
-describe('App prompt template configurator', () => {
+describe('App settings for prompt templates and system prompts', () => {
   beforeEach(() => {
     getEntries.mockReset().mockResolvedValue({ entries: [], total: 0 });
     getPromptTemplates.mockReset().mockResolvedValue([]);
+    getSystemPrompts.mockReset().mockResolvedValue([]);
     listProjects.mockReset().mockResolvedValue([]);
   });
 
-  it('hides the configurator from non-admins and never fetches the full list', async () => {
+  it('hides the settings from non-admins and fetches neither list', async () => {
     authState.user = member;
 
     render(<App />);
     await waitFor(() => expect(getEntries).toHaveBeenCalled());
 
-    expect(templateButton()).not.toBeInTheDocument();
+    expect(settingsButton()).not.toBeInTheDocument();
     expect(getPromptTemplates).not.toHaveBeenCalled();
+    expect(getSystemPrompts).not.toHaveBeenCalled();
   });
 
-  it('offers the configurator to admins, backed by the full template list', async () => {
+  it('offers the settings to admins, backed by the full template list and the system prompts', async () => {
     authState.user = admin;
 
     render(<App />);
     await waitFor(() => expect(getEntries).toHaveBeenCalled());
 
-    expect(templateButton()).toBeInTheDocument();
+    expect(settingsButton()).toBeInTheDocument();
     expect(getPromptTemplates).toHaveBeenCalledWith(false);
+    expect(getSystemPrompts).toHaveBeenCalled();
   });
 });

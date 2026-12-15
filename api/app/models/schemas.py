@@ -236,6 +236,21 @@ class PromptTemplateResponse(BaseModel):
         from_attributes = True
 
 
+class SystemPromptUpdate(BaseModel):
+    # Checked by validate_prompt_body, which explains what is wrong in a plain
+    # string detail the settings page can show.
+    body: str
+
+
+class SystemPromptResponse(BaseModel):
+    task: str
+    body: str
+    updated_at: UTCDatetime
+
+    class Config:
+        from_attributes = True
+
+
 class AuthConfigResponse(BaseModel):
     mode: str  # "none" | "token" | "oidc"
     # Public: lets the UI show MCP connection details only when /mcp answers.

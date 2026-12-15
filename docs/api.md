@@ -329,6 +329,56 @@ Partial update — include only the fields to change. All fields are optional.
 
 ---
 
+## System Prompts
+
+The system prompts sent with every chat (`chat`) and summary (`summary`) request.
+Each task has exactly one prompt; the API seeds the built-in defaults on startup.
+All endpoints need the `templates.manage` capability, like writing prompt
+templates; everyone else receives `404`.
+
+A prompt may contain these placeholders, filled from the entry on every request:
+
+| Placeholder | Value |
+|-------------|-------|
+| `{entry_title}` | Title of the entry |
+| `{transcript}` | Full transcript text |
+| `{speakers}` | Speakers field, empty when not set |
+| `{additional_context}` | Additional context field, empty when not set |
+
+The chat prompt is the only place the transcript reaches the chat model, so it
+must contain `{transcript}`. A summary request also sends the transcript as the
+user message. Literal braces are written as `{{` and `}}`. A blank prompt, an
+unknown placeholder or an unmatched brace is refused with `422` and a `detail`
+message saying what to fix.
+
+### List system prompts
+`GET /api/system-prompts/`
+
+**Response:** Array of `{ "task", "body", "updated_at" }`.
+
+---
+
+### Update a system prompt
+`PUT /api/system-prompts/{task}`
+
+`task` is `chat` or `summary`.
+
+**Request:**
+```json
+{ "body": "You summarize meeting transcripts from \"{entry_title}\" ..." }
+```
+
+**Response:** The updated prompt.
+
+---
+
+### Reset a system prompt
+`POST /api/system-prompts/{task}/reset`
+
+Restores the built-in default. **Response:** The updated prompt.
+
+---
+
 ## Project Access Requests
 
 A project is reachable at the permalink `/projects/{project_id}`. Anyone signed

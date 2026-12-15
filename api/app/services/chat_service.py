@@ -4,6 +4,7 @@ from openai import AsyncOpenAI
 
 from app.core.config import settings
 from app.models.entry import Entry
+from app.services.system_prompt_service import render_default_prompt
 
 
 # Default reply wait, below the MCP operation deadline (180 s); LLM_TIMEOUT
@@ -95,6 +96,7 @@ class ChatService:
         entry: Entry,
         user_message: str,
         conversation_history: list[dict[str, str]] | None = None,
+        system_prompt: str | None = None,
     ) -> str:
         """
         Generate a chat response about an entry using the configured LLM
@@ -103,6 +105,9 @@ class ChatService:
             entry: The entry to chat about
             user_message: The user's message/question
             conversation_history: Previous messages in the conversation
+            system_prompt: The rendered system prompt, normally the stored chat
+                prompt from SystemPromptService.render_prompt; None uses the
+                built-in default
 
         Returns:
             AI response as string
@@ -111,9 +116,12 @@ class ChatService:
         if not entry.transcript:
             raise ValueError("Entry must have a transcript to chat about")
 
+        if system_prompt is None:
+            system_prompt = render_default_prompt("chat", entry)
+
         # Build conversation context
         messages = self._build_conversation_context(
-            entry,
+            system_prompt,
             user_message,
             conversation_history,
         )
@@ -139,36 +147,13 @@ class ChatService:
             logger.error(f"Error generating chat response: {str(e)}")
             raise Exception(f"Failed to generate chat response: {str(e)}")
 
+    @staticmethod
     def _build_conversation_context(
-        self,
-        entry: Entry,
+        system_prompt: str,
         user_message: str,
         conversation_history: list[dict[str, str]] | None = None,
     ) -> list[dict[str, str]]:
-        """Build the conversation context for the chat model"""
-
-        # System prompt with transcript context
-        metadata_section = self._format_metadata_section(entry)
-
-        system_prompt = f"""You are an AI assistant helping users analyze and discuss voice transcripts. You have access to a transcript from "{entry.title}".
-{metadata_section}
-TRANSCRIPT CONTENT:
-{entry.transcript}
-
-Your role:
-- Answer questions about the transcript content
-- Provide insights, summaries, and analysis
-- Help identify key points, action items, and important information
-- Be conversational and helpful
-- If asked about something not in the transcript, politely mention the limitation
-- Keep responses focused and relevant to the audio content
-
-Guidelines:
-- Be accurate and only reference information from the provided transcript
-- Provide specific quotes when relevant
-- Help with analysis like sentiment, key themes, action items, etc.
-- Be concise but thorough in your responses
-"""
+        """Assemble the system prompt, prior turns and the new question"""
 
         messages = [
             {"role": "system", "content": system_prompt},
@@ -195,57 +180,28 @@ Guidelines:
 
         return messages
 
-    @staticmethod
-    def _format_metadata_section(entry: Entry) -> str:
-        """Render speakers and additional context as a system-prompt section.
+    async def generate_summary(
+        self,
+        entry: Entry,
+        system_prompt: str | None = None,
+    ) -> str:
+        """Generate a summary of the entry transcript.
 
-        Returns an empty string when both fields are missing/blank, so the
-        prompt stays clean for entries without metadata.
+        The transcript is the user message; system_prompt is the rendered
+        summary prompt (None uses the built-in default).
         """
-
-        speakers = (getattr(entry, "speakers", None) or "").strip()
-        additional_context = (getattr(entry, "additional_context", None) or "").strip()
-
-        if not speakers and not additional_context:
-            return ""
-
-        sections = ["", "ENTRY METADATA:"]
-        if speakers:
-            sections.append(f"Speakers:\n{speakers}")
-        if additional_context:
-            sections.append(f"Additional Context:\n{additional_context}")
-        sections.append("")
-        return "\n".join(sections)
-
-    async def generate_summary(self, entry: Entry) -> str:
-        """Generate a summary of the entry transcript"""
 
         if not entry.transcript:
             raise ValueError("Entry must have a transcript to summarize")
 
-        metadata_section = self._format_metadata_section(entry)
-
-        summary_prompt = f"""Please provide a concise summary of this transcript from "{entry.title}":
-{metadata_section}
-TRANSCRIPT:
-{entry.transcript}
-
-Please provide:
-1. A brief overview of the main topic/purpose
-2. Key points discussed
-3. Any action items or next steps mentioned
-4. Overall outcome or conclusion
-
-Keep the summary clear and structured."""
+        if system_prompt is None:
+            system_prompt = render_default_prompt("summary", entry)
 
         try:
             completion = await self._complete(
                 [
-                    {
-                        "role": "system",
-                        "content": "You are an expert at summarizing voice transcripts. Provide clear, structured summaries.",
-                    },
-                    {"role": "user", "content": summary_prompt},
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": entry.transcript},
                 ],
                 max_tokens=512,
                 temperature=0.3,
