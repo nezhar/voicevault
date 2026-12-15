@@ -146,6 +146,35 @@ describe('SystemPromptSettings', () => {
     expect(screen.getAllByRole('textbox')[0]).toHaveValue('No transcript');
   });
 
+  it('locks the prompt while its save is pending', async () => {
+    let finishSave: () => void = () => {};
+    const onUpdate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
+
+    render(
+      <SystemPromptSettings
+        prompts={mockPrompts}
+        isLoading={false}
+        error={null}
+        onUpdate={onUpdate}
+        onReset={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'saving this' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /save/i })[0]);
+
+    await waitFor(() => expect(screen.getAllByRole('textbox')[0]).toBeDisabled());
+    expect(screen.getAllByRole('textbox')[1]).not.toBeDisabled();
+
+    finishSave();
+    await waitFor(() => expect(screen.getAllByRole('textbox')[0]).not.toBeDisabled());
+  });
+
   it('calls onReset when Reset is confirmed', async () => {
     const onReset = vi.fn().mockResolvedValue(undefined);
     vi.spyOn(window, 'confirm').mockReturnValue(true);

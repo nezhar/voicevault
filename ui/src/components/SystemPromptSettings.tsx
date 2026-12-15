@@ -176,9 +176,12 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
               </ul>
             </details>
             <textarea
-              className="w-full rounded border border-gray-300 p-2 font-mono text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full rounded border border-gray-300 p-2 font-mono text-xs leading-relaxed focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-50 disabled:text-gray-500"
               rows={8}
               value={state.body}
+              // Locked while a save or reset is in flight: its response replaces
+              // the body, which would drop anything typed in the meantime.
+              disabled={state.saving}
               onChange={(event) => handleChange(task, event.target.value)}
             />
             {isBlank && (
