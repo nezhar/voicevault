@@ -486,9 +486,16 @@ subset rather than subtracted.
 word count. When it is non-zero the totals are a lower bound. The API backfills
 them in the background on every startup, so restarting it normally clears this;
 some entries can never be completed (no object in S3, or a pasted transcript
-with no audio) and keep counting. See the backfill notes in
-[CLAUDE.md](../CLAUDE.md) for running it by hand
-(`python -m app.scripts.backfill_entry_metrics`).
+with no audio) and keep counting. To run the backfill by hand (for example with
+`BACKFILL_METRICS_ON_STARTUP=false`):
+
+```bash
+docker compose exec api python -m app.scripts.backfill_entry_metrics --dry-run
+docker compose exec api python -m app.scripts.backfill_entry_metrics
+```
+
+The script is idempotent (only NULL fields are written) and accepts `--limit N`
+to process at most N entries per run.
 
 `entries_unassigned` counts entries with no owner (`user_id IS NULL`). They are
 included in `entries_total` but belong to no row in `/api/admin/users`, so when

@@ -87,3 +87,6 @@ build/
 
 .superpowers/
 docs/superpowers/
+
+# Documentation site build output
+site/
