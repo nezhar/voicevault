@@ -8,13 +8,12 @@ from app.core.config import settings
 
 
 class AudioChunkingService:
-    """Service for splitting large audio files into smaller chunks for Groq processing"""
+    """Service for splitting large audio files into chunks below the ASR provider's upload limit"""
 
-    def __init__(self):
+    def __init__(self, max_chunk_size: int | None = None):
         self.chunk_duration = settings.audio_chunk_duration  # seconds
-        self.max_chunk_size = (
-            settings.max_file_size
-        )  # bytes from environment MAX_FILE_SIZE
+        # Provider upload limit in bytes; MAX_FILE_SIZE when not given
+        self.max_chunk_size = max_chunk_size or settings.max_file_size
 
     async def chunk_audio_file(
         self,
@@ -22,7 +21,7 @@ class AudioChunkingService:
         entry_id: str,
     ) -> tuple[bool, list[str], str | None]:
         """
-        Split an audio file into smaller chunks that meet Groq's size requirements.
+        Split an audio file into chunks that fit the provider's upload limit.
 
         Args:
             input_file_path: Path to the input audio file
@@ -36,12 +35,12 @@ class AudioChunkingService:
             file_size = os.path.getsize(input_file_path)
             if file_size <= self.max_chunk_size:
                 logger.info(
-                    f"Entry {entry_id}: File size {file_size} bytes is within Groq limits, no chunking needed",
+                    f"Entry {entry_id}: File size {file_size} bytes is within the upload limit, no chunking needed",
                 )
                 return True, [input_file_path], None
 
             logger.info(
-                f"Entry {entry_id}: File size {file_size} bytes exceeds Groq limit {self.max_chunk_size}, chunking required",
+                f"Entry {entry_id}: File size {file_size} bytes exceeds the upload limit {self.max_chunk_size}, chunking required",
             )
 
             # Get audio duration to calculate optimal chunk size

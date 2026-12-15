@@ -109,22 +109,41 @@ the API logs why it is off. See [mcp.md](./mcp.md#oauth-sign-in).
 
 ## ASR Provider
 
+The ASR worker sends each audio file to one speech-to-text backend, selected with
+`ASR_PROVIDER`. Models either run on your own hardware ([self-hosted](#self-hosted-models)) or
+behind a hosted API ([remote providers](#remote-providers)).
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr` or `openai` |
-| `ASR_MODEL` | `whisper-large-v3-turbo` | Model name (Groq only). Options: `whisper-large-v3`, `whisper-large-v3-turbo` |
+| `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, not used by `whisper_asr` |
+| `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; longer audio is split into chunks. `0` disables chunking |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
 | `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
 | `OPENAI_ASR_API_KEY` | — | Optional bearer token for `ASR_PROVIDER=openai`; leave empty for self-hosted servers |
 
-### Using Groq (default)
+### Large files
 
-Sign up at [console.groq.com](https://console.groq.com) to get an API key. Set `ASR_PROVIDER=groq` and `GROQ_API_KEY`.
+Hosted APIs cap the size of one upload. When a file is larger than the provider's limit, the
+worker splits it with FFmpeg into chunks below the limit, transcribes them one after another and
+shifts the timestamps of each chunk back to its position in the original audio.
 
-Groq imposes a 25 MB file size limit (100 MB on the dev tier). The ASR worker automatically chunks larger files.
+| Provider | Default limit |
+|----------|---------------|
+| `groq` | 25 MB (`MAX_FILE_SIZE`) |
+| `whisper_asr` | none |
+| `openai` | none; set `ASR_MAX_FILE_SIZE` when it points at a hosted API |
 
-### Using self-hosted Whisper
+`ASR_MAX_FILE_SIZE` overrides the default for any provider, e.g. `104857600` for Groq's 100 MB dev
+tier.
+
+### Self-hosted models
+
+The audio never leaves your infrastructure and there is no per-minute cost. Speed depends on
+your hardware; a GPU makes large Whisper models practical.
+
+#### whisper-asr-webservice
 
 Run [whisper-asr-webservice](https://github.com/ahmetoner/whisper-asr-webservice):
 
@@ -134,12 +153,13 @@ docker run -d -p 9000:9000 -e ASR_MODEL=base onerahmet/openai-whisper-asr-webser
 
 Set `ASR_PROVIDER=whisper_asr` and `WHISPER_ASR_URL=http://localhost:9000` (or `http://host.docker.internal:9000` when running VoiceVault inside Docker).
 
-No API key is required. No file size limit.
+No API key is required. No file size limit. The model is chosen when the service starts, not
+with `ASR_MODEL`.
 
-### Using an OpenAI-compatible endpoint
+#### OpenAI-compatible server (whisper.cpp)
 
-Any server exposing `POST /v1/audio/transcriptions` works, including the OpenAI API itself and
-self-hosted [whisper.cpp](https://github.com/ggml-org/whisper.cpp). whisper.cpp's `whisper-server`
+Any server exposing `POST /v1/audio/transcriptions` works, for example
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp). whisper.cpp's `whisper-server`
 serves `/inference` by default, so rename the route at startup:
 
 ```bash
@@ -150,12 +170,36 @@ whisper-server --host 0.0.0.0 --port 8090 \
 
 Set `ASR_PROVIDER=openai` and `OPENAI_ASR_URL=http://localhost:8090` (or the LAN address of the
 machine running the server; use `http://host.docker.internal:8090` when the server runs on the same
-host as a Dockerised VoiceVault). `OPENAI_ASR_API_KEY` is optional and sent as a bearer token when
-set — needed for the hosted OpenAI API, not for whisper.cpp.
+host as a Dockerised VoiceVault). Leave `OPENAI_ASR_API_KEY` empty.
 
 Word- and segment-level timestamps come from `response_format=verbose_json`. Words nested inside
-segments (whisper.cpp) and words at the top level (OpenAI) are both handled. No file size limit,
-so no chunking.
+segments (whisper.cpp) and words at the top level (OpenAI) are both handled.
+
+### Remote providers
+
+The audio is uploaded to the provider, which bills per minute of audio. No GPU needed.
+
+#### Groq (default)
+
+Sign up at [console.groq.com](https://console.groq.com) to get an API key. Set `ASR_PROVIDER=groq`, `GROQ_API_KEY` and
+optionally `ASR_MODEL` (`whisper-large-v3` or `whisper-large-v3-turbo`).
+
+Groq imposes a 25 MB file size limit (100 MB on the dev tier). The ASR worker automatically chunks larger files.
+
+#### OpenAI
+
+Use the OpenAI-compatible provider against the OpenAI API:
+
+```bash
+ASR_PROVIDER=openai
+OPENAI_ASR_URL=https://api.openai.com
+OPENAI_ASR_API_KEY=sk-...
+ASR_MODEL=whisper-1
+ASR_MAX_FILE_SIZE=26214400  # the API accepts at most 25 MB per request
+```
+
+`whisper-1` returns word and segment timestamps through `verbose_json`; check that other models
+accept `response_format=verbose_json` before switching.
 
 ## LLM Provider
 
@@ -298,5 +342,5 @@ S3_ENDPOINT_URL=https://ewr1.vultrobjects.com
 | `WORKER_INTERVAL` | `10` | Seconds between worker poll cycles |
 | `BATCH_SIZE` | `5` | Entries processed per worker cycle |
 | `MAX_UPLOAD_SIZE` | `2147483648` | Maximum size (bytes) of an uploaded file or downloaded URL media (default 2 GB). Keep `client_max_body_size` in the nginx configs in sync. |
-| `MAX_FILE_SIZE` | `26214400` | Maximum chunk size (bytes) sent to the Groq ASR API (default 25 MB). Increase only if your Groq tier supports larger uploads. |
+| `MAX_FILE_SIZE` | `26214400` | Upload limit (bytes) for the Groq ASR API (default 25 MB). `ASR_MAX_FILE_SIZE` takes precedence; see [ASR provider](#asr-provider). |
 | `UPLOAD_SESSION_TTL_MINUTES` | `60` | Minutes a single-use upload link stays valid before its upload starts. Links are created by the MCP `upload_file` tool and built from `PUBLIC_BASE_URL`, which must be set. See [MCP: uploading files](mcp.md#uploading-files). |

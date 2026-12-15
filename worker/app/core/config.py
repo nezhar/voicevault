@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from enum import Enum
 
@@ -11,7 +12,6 @@ class ASRProvider(str, Enum):
     GROQ = "groq"
     WHISPER_ASR = "whisper_asr"
     OPENAI = "openai"
-    # Future: DEEPGRAM = "deepgram"
 
 
 class Settings(BaseSettings):
@@ -31,7 +31,9 @@ class Settings(BaseSettings):
     max_upload_size: int = (
         2 * 1024 * 1024 * 1024
     )  # 2GB for general uploads (chunking allows large files)
-    max_file_size: int = 26214400  # This gets overridden by MAX_FILE_SIZE env var (25MB Groq chunk limit)
+    # Groq upload limit in bytes (MAX_FILE_SIZE, default 25 MB); ASR_MAX_FILE_SIZE
+    # takes precedence when set
+    max_file_size: int = 26214400
     audio_chunk_duration: int = 300  # 5 minutes per chunk for large files
 
     # S3 Configuration
@@ -50,7 +52,12 @@ class Settings(BaseSettings):
 
     # ASR Configuration
     asr_provider: ASRProvider = ASRProvider.GROQ
-    asr_model: str = "whisper-large-v3-turbo"  # Groq default
+    # Model name as the provider expects it; unset uses the provider's default
+    asr_model: str | None = None
+    # Largest file sent to the provider in one request, in bytes. Longer audio is
+    # split into chunks below this size. Unset uses the provider's own limit
+    # (25 MB for Groq, none for self-hosted servers); 0 disables chunking.
+    asr_max_file_size: int | None = None
 
     # Whisper ASR Webservice Configuration (only if ASR_PROVIDER=whisper_asr)
     whisper_asr_url: str = "http://localhost:9000"
@@ -67,6 +74,14 @@ class Settings(BaseSettings):
 
     # Logging
     log_level: str = "INFO"
+
+    @field_validator("asr_model", "asr_max_file_size", mode="before")
+    @classmethod
+    def _empty_means_unset(cls, value):
+        # Docker Compose passes unset variables as empty strings
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     class Config:
         env_file = ".env"

@@ -104,6 +104,9 @@ WORKER_MODE=download DATABASE_URL=postgresql://... python -m app.main
 
 # Run ASR worker
 WORKER_MODE=asr DATABASE_URL=postgresql://... python -m app.main
+
+# Run worker tests (no database, S3 or provider needed; HTTP is mocked)
+python -m unittest discover -s tests
 ```
 
 ### Documentation Site
@@ -212,8 +215,8 @@ S3_SECRET_KEY=minioadmin
 S3_BUCKET_NAME=voicevault
 
 # Provider Configuration
-ASR_PROVIDER=groq                        # Options: groq, whisper_asr
-ASR_MODEL=whisper-large-v3-turbo        # Options: whisper-large-v3, whisper-large-v3-turbo
+ASR_PROVIDER=groq                        # Options: groq, whisper_asr, openai
+ASR_MODEL=                               # Empty: provider default (Groq: whisper-large-v3-turbo)
 
 # Whisper ASR Webservice Configuration (only needed if ASR_PROVIDER=whisper_asr)
 WHISPER_ASR_URL=http://localhost:9000   # whisper-asr-webservice URL (use http://whisper:9000 in Docker Compose)
@@ -318,7 +321,8 @@ worker/
 │   ├── services/
 │   │   ├── worker_service.py   # Base worker polling logic
 │   │   ├── download_service.py # yt-dlp video/audio download
-│   │   ├── asr_service.py      # Groq Whisper transcription
+│   │   ├── asr_service.py      # Transcription orchestration (S3, chunking, timestamps)
+│   │   ├── asr_providers/      # One module per ASR provider (Groq, whisper-asr, OpenAI-compatible)
 │   │   ├── audio_conversion_service.py  # FFmpeg audio format conversion
 │   │   ├── audio_chunking_service.py    # Split large audio files
 │   │   ├── database.py         # Database operations
@@ -344,11 +348,18 @@ ui/
 ### AI Provider Integration
 The system uses dynamic provider initialization:
 
-**ASR Service** (`/worker/app/services/asr_service.py`):
-- Checks `ASR_PROVIDER` environment variable
-- Supports: `groq` (Groq cloud API) or `whisper_asr` (self-hosted whisper-asr-webservice)
+**ASR Service** (`/worker/app/services/asr_service.py` + `/worker/app/services/asr_providers/`):
+- `ASR_PROVIDER` selects a provider class from `asr_providers.PROVIDERS`: `groq` (Groq cloud API),
+  `whisper_asr` (self-hosted whisper-asr-webservice) or `openai` (any `POST /v1/audio/transcriptions` server)
+- A provider only implements `transcribe(file, language) -> (text, words, segments)` and `health_check()`,
+  and sets `name`, `default_model` (used when `ASR_MODEL` is empty) and `default_max_upload_bytes`
+  (`asr_providers/base.py`; shared helpers `normalize_word`, `normalize_segment`, `parse_whisper_json`).
+  New provider: own module, `ASRProvider` enum value in `app/core/config.py`, entry in `PROVIDERS`,
+  env vars passed to `worker-asr` in both compose files, tests in `worker/tests`
+- `ASRService` downloads from S3, splits files above the provider's upload limit into chunks and
+  shifts chunk timestamps. Limit: `ASR_MAX_FILE_SIZE` if set (0 = no chunking), else the provider's
+  `default_max_upload_bytes` (Groq: `MAX_FILE_SIZE`, 25 MB; self-hosted: none)
 - Automatically converts audio to MP3 for compatibility
-- Handles chunking for files >25MB (Groq only - whisper-asr has no inherent limit)
 
 **LLM Service** (`/api/app/services/chat_service.py`):
 - One `openai.AsyncOpenAI` client pointed at `LLM_BASE_URL` with `LLM_API_KEY` and `LLM_MODEL`

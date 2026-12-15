@@ -43,7 +43,7 @@ async def main():
     logger.info(f"  - Supported domains: {', '.join(settings.supported_url_domains)}")
     if settings.worker_mode.value == "asr":
         logger.info(f"  - ASR Provider: {settings.asr_provider}")
-        logger.info(f"  - ASR Model: {settings.asr_model}")
+        logger.info(f"  - ASR Model: {settings.asr_model or 'provider default'}")
         logger.info(
             f"  - Groq API key: {'***configured***' if settings.groq_api_key else 'NOT SET'}",
         )
