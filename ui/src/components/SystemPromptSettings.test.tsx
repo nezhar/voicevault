@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { AxiosError, AxiosHeaders } from 'axios';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SystemPromptSettings } from './SystemPromptSettings';
 
@@ -18,6 +18,10 @@ const mockPrompts = [
 ];
 
 describe('SystemPromptSettings', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('renders both task cards', () => {
     render(
       <SystemPromptSettings
@@ -144,7 +148,7 @@ describe('SystemPromptSettings', () => {
 
   it('calls onReset when Reset is confirmed', async () => {
     const onReset = vi.fn().mockResolvedValue(undefined);
-    window.confirm = vi.fn().mockReturnValue(true);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(
       <SystemPromptSettings
@@ -219,7 +223,7 @@ describe('SystemPromptSettings', () => {
 
   it('does not call onReset when Reset is cancelled', () => {
     const onReset = vi.fn();
-    window.confirm = vi.fn().mockReturnValue(false);
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
 
     render(
       <SystemPromptSettings
