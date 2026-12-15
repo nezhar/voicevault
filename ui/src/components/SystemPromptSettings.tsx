@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 
 import { SystemPrompt } from '../types';
+import { errorFrom } from '../utils/errors';
 
 const TASK_LABELS: Record<string, string> = {
   chat: 'Chat',
@@ -85,13 +86,14 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
         ...prev,
         [task]: { ...prev[task], saving: false, dirty: false },
       }));
-    } catch {
+    } catch (err) {
       setCardStates((prev) => ({
         ...prev,
         [task]: {
           ...prev[task],
           saving: false,
-          saveError: 'Failed to save. Please try again.',
+          // The API says what is wrong with the prompt (blank, unknown placeholder, ...)
+          saveError: errorFrom(err, 'Failed to save. Please try again.'),
         },
       }));
     }
@@ -134,6 +136,7 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
         if (!state) {
           return null;
         }
+        const isBlank = state.body.trim() === '';
 
         return (
           <div key={task} className="rounded-lg border border-gray-200 bg-white p-4">
@@ -158,11 +161,16 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
               value={state.body}
               onChange={(event) => handleChange(task, event.target.value)}
             />
+            {isBlank && (
+              <div className="mt-1 text-xs text-red-600">
+                A system prompt cannot be empty. Reset it to restore the default.
+              </div>
+            )}
             {state.saveError && <div className="mt-1 text-xs text-red-600">{state.saveError}</div>}
             <div className="mt-3 flex gap-2">
               <button
                 className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                disabled={!state.dirty || state.saving}
+                disabled={!state.dirty || state.saving || isBlank}
                 onClick={() => handleSave(task)}
               >
                 {state.saving ? 'Saving...' : 'Save'}

@@ -128,6 +128,31 @@ class TemplateManagerTests(SystemPromptRouteTestCase):
         self.service.update_prompt.assert_not_called()
 
 
+class InvalidPromptTests(SystemPromptRouteTestCase):
+    """A broken prompt is refused with a detail the settings page can show."""
+
+    def test_blank_body_is_422_with_a_message(self):
+        self.act_as(ADMIN)
+
+        response = self.client.put("/api/system-prompts/summary", json={"body": " "})
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("cannot be empty", response.json()["detail"])
+        self.service.update_prompt.assert_not_called()
+
+    def test_chat_prompt_without_transcript_is_422(self):
+        self.act_as(ADMIN)
+
+        response = self.client.put(
+            "/api/system-prompts/chat",
+            json={"body": "Be helpful"},
+        )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("{transcript}", response.json()["detail"])
+        self.service.update_prompt.assert_not_called()
+
+
 class EveryoneElseTests(SystemPromptRouteTestCase):
     """Without templates.manage the routes do not exist, reads included."""
 
@@ -166,6 +191,9 @@ class SharedLocalUserTests(SystemPromptRouteTestCase):
         self.act_as(LOCAL_USER)
         self.service.update_prompt.return_value = make_prompt()
 
-        response = self.client.put("/api/system-prompts/chat", json={"body": "x"})
+        response = self.client.put(
+            "/api/system-prompts/chat",
+            json={"body": "Talk about {transcript}"},
+        )
 
         self.assertEqual(response.status_code, 200)

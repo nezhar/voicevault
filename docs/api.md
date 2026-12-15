@@ -346,8 +346,10 @@ A prompt may contain these placeholders, filled from the entry on every request:
 | `{additional_context}` | Additional context field, empty when not set |
 
 The chat prompt is the only place the transcript reaches the chat model, so it
-should keep `{transcript}`. A summary request also sends the transcript as the
-user message. Literal braces are written as `{{` and `}}`.
+must contain `{transcript}`. A summary request also sends the transcript as the
+user message. Literal braces are written as `{{` and `}}`. A blank prompt, an
+unknown placeholder or an unmatched brace is refused with `422` and a `detail`
+message saying what to fix.
 
 ### List system prompts
 `GET /api/system-prompts/`

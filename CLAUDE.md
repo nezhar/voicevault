@@ -466,7 +466,9 @@ The editable system prompts of the chat (`chat`) and summary (`summary`) LLM cal
 (`app/services/system_prompt_service.py`, table `system_prompts`, seeded with
 `DEFAULT_PROMPTS` on startup). Placeholders `{entry_title}`, `{transcript}`, `{speakers}`
 and `{additional_context}` are filled per entry; a summary also gets the transcript as
-the user message. All routes need `templates.manage` (404 otherwise):
+the user message. `validate_prompt_body` refuses (422, string `detail`) a blank body, an
+unknown placeholder, an unmatched brace and a chat prompt without `{transcript}`. All
+routes need `templates.manage` (404 otherwise):
 - `GET /api/system-prompts/` - Both prompts
 - `PUT /api/system-prompts/{task}` - Replace the body (`{"body": "..."}`)
 - `POST /api/system-prompts/{task}/reset` - Restore the default

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { AxiosError, AxiosHeaders } from 'axios';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SystemPromptSettings } from './SystemPromptSettings';
@@ -88,6 +89,57 @@ describe('SystemPromptSettings', () => {
     await waitFor(() => {
       expect(onUpdate).toHaveBeenCalledWith('chat', 'new chat body');
     });
+  });
+
+  it('does not let a blank prompt be saved', () => {
+    const onUpdate = vi.fn();
+
+    render(
+      <SystemPromptSettings
+        prompts={mockPrompts}
+        isLoading={false}
+        error={null}
+        onUpdate={onUpdate}
+        onReset={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: '  \n' } });
+
+    const saveButton = screen.getAllByRole('button', { name: /save/i })[0];
+    expect(saveButton).toBeDisabled();
+    expect(screen.getByText(/cannot be empty/)).toBeInTheDocument();
+    fireEvent.click(saveButton);
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('shows why the API refused a prompt', async () => {
+    const detail = 'The chat prompt must contain {transcript}.';
+    const onUpdate = vi.fn().mockRejectedValue(
+      new AxiosError('Unprocessable', 'ERR_BAD_REQUEST', undefined, undefined, {
+        data: { detail },
+        status: 422,
+        statusText: 'Unprocessable Entity',
+        headers: {},
+        config: { headers: new AxiosHeaders() },
+      }),
+    );
+
+    render(
+      <SystemPromptSettings
+        prompts={mockPrompts}
+        isLoading={false}
+        error={null}
+        onUpdate={onUpdate}
+        onReset={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'No transcript' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /save/i })[0]);
+
+    expect(await screen.findByText(detail)).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('No transcript');
   });
 
   it('calls onReset when Reset is confirmed', async () => {

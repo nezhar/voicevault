@@ -1,3 +1,5 @@
+from string import Formatter
+
 from loguru import logger
 from sqlalchemy.orm import Session
 
@@ -29,6 +31,47 @@ DEFAULT_PROMPTS: dict[str, str] = {
         "Be factual. Only include sections where content exists in the transcript."
     ),
 }
+
+
+PLACEHOLDERS = ("entry_title", "transcript", "speakers", "additional_context")
+
+
+def validate_prompt_body(task: str, body: str) -> None:
+    """Refuse a prompt that would reach the LLM broken.
+
+    Raises ValueError with a message for the person editing the prompt.
+    """
+
+    if not body.strip():
+        raise ValueError(
+            "A system prompt cannot be empty. Reset it to restore the default.",
+        )
+
+    try:
+        fields = [name for _, name, _, _ in Formatter().parse(body) if name is not None]
+    except ValueError:
+        raise ValueError(
+            "The prompt has an unmatched { or }. Write literal braces as {{ and }}.",
+        ) from None
+
+    for name in fields:
+        if name not in PLACEHOLDERS:
+            known = ", ".join("{" + placeholder + "}" for placeholder in PLACEHOLDERS)
+            raise ValueError(
+                f"Unknown placeholder {{{name}}}. Use {known}, "
+                "and write literal braces as {{ and }}.",
+            )
+
+    try:
+        body.format(**dict.fromkeys(PLACEHOLDERS, ""))
+    except (KeyError, IndexError, ValueError) as exc:
+        raise ValueError(f"The prompt cannot be filled in: {exc}") from None
+
+    if task == "chat" and "transcript" not in fields:
+        raise ValueError(
+            "The chat prompt must contain {transcript}: it is the only way the "
+            "transcript reaches the chat model.",
+        )
 
 
 def render_prompt_body(task: str, body: str, entry) -> str:

@@ -7,7 +7,11 @@ from unittest.mock import MagicMock
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app.models.system_prompt import SystemPrompt
-from app.services.system_prompt_service import DEFAULT_PROMPTS, SystemPromptService
+from app.services.system_prompt_service import (
+    DEFAULT_PROMPTS,
+    SystemPromptService,
+    validate_prompt_body,
+)
 
 
 class SystemPromptModelTests(TestCase):
@@ -236,3 +240,45 @@ class SystemPromptServiceTests(TestCase):
         result = service.render_prompt("summary", self.make_entry())
 
         self.assertEqual(result, "Summarize Demo entry: Hello world")
+
+
+class ValidatePromptBodyTests(TestCase):
+    def assertRefused(self, task, body, fragment):
+        with self.assertRaises(ValueError) as caught:
+            validate_prompt_body(task, body)
+        self.assertIn(fragment, str(caught.exception))
+
+    def test_defaults_are_valid(self):
+        for task, body in DEFAULT_PROMPTS.items():
+            validate_prompt_body(task, body)
+
+    def test_blank_body_is_refused(self):
+        for body in ("", "  \n\t"):
+            self.assertRefused("summary", body, "cannot be empty")
+
+    def test_unknown_placeholder_is_named(self):
+        self.assertRefused("summary", "Hello {name}", "Unknown placeholder {name}")
+
+    def test_positional_and_attribute_fields_are_refused(self):
+        self.assertRefused("summary", "Hello {}", "Unknown placeholder {}")
+        self.assertRefused(
+            "summary",
+            "{transcript.__class__}",
+            "Unknown placeholder {transcript.__class__}",
+        )
+
+    def test_unmatched_brace_is_refused(self):
+        for body in ("Unbalanced {entry_title", "Stray } brace"):
+            self.assertRefused("summary", body, "unmatched { or }")
+
+    def test_bad_format_spec_is_refused(self):
+        self.assertRefused("summary", "{speakers:%}", "cannot be filled in")
+
+    def test_chat_prompt_needs_the_transcript(self):
+        self.assertRefused("chat", "Answer about {entry_title}", "{transcript}")
+
+    def test_summary_prompt_may_leave_the_transcript_out(self):
+        validate_prompt_body("summary", "Summarize {entry_title} briefly")
+
+    def test_escaped_braces_are_allowed(self):
+        validate_prompt_body("chat", 'Reply as JSON {{"answer": ...}}\n{transcript}')

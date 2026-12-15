@@ -237,7 +237,9 @@ class PromptTemplateResponse(BaseModel):
 
 
 class SystemPromptUpdate(BaseModel):
-    body: str = Field(..., min_length=1)
+    # Checked by validate_prompt_body, which explains what is wrong in a plain
+    # string detail the settings page can show.
+    body: str
 
 
 class SystemPromptResponse(BaseModel):
