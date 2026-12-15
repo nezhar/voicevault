@@ -6,6 +6,7 @@ class in PROVIDERS below.
 """
 
 from app.core.config import ASRProvider, Settings
+from app.services.asr_providers.assemblyai import AssemblyAIProvider
 from app.services.asr_providers.base import Transcription, TranscriptionProvider
 from app.services.asr_providers.cohere import CohereProvider
 from app.services.asr_providers.deepgram import DeepgramProvider
@@ -21,6 +22,7 @@ PROVIDERS: dict[ASRProvider, type[TranscriptionProvider]] = {
     ASRProvider.COHERE: CohereProvider,
     ASRProvider.DEEPGRAM: DeepgramProvider,
     ASRProvider.ELEVENLABS: ElevenLabsProvider,
+    ASRProvider.ASSEMBLYAI: AssemblyAIProvider,
 }
 
 

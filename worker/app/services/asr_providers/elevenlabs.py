@@ -18,8 +18,9 @@ class ElevenLabsProvider(TranscriptionProvider):
 
     name = "elevenlabs"
     default_model = "scribe_v3"
-    # The API accepts files under 5 GB (and up to 15 hours of audio)
+    # The API accepts files under 5 GB and up to 15 hours of audio
     default_max_upload_bytes = 5_000_000_000
+    default_max_duration_seconds = 15 * 3600
 
     def __init__(self, settings: Settings, http: httpx.Client | None = None):
         super().__init__(settings)
