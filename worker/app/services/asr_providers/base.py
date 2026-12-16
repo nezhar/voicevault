@@ -14,8 +14,9 @@ from app.core.config import Settings
 Word = dict[str, Any]
 Segment = dict[str, Any]
 # (text, words, segments). words are {"word", "start", "end"} and segments
-# {"text", "start", "end"}, in seconds with millisecond precision. Either list
-# is None when the provider did not return that granularity.
+# {"text", "start", "end"}, in seconds with millisecond precision, plus a
+# "speaker" label when the provider returned one. Either list is None when the
+# provider did not return that granularity.
 Transcription = tuple[str | None, list[Word] | None, list[Segment] | None]
 
 
@@ -30,6 +31,8 @@ class TranscriptionProvider(ABC):
     default_max_upload_bytes: int | None = None
     #: Longest audio the API accepts in one request, in seconds; None for no limit
     default_max_duration_seconds: float | None = None
+    #: True when the provider asks its API for speaker labels with ASR_DIARIZE
+    supports_diarization: bool = False
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -50,6 +53,11 @@ class TranscriptionProvider(ABC):
         if override is not None:
             return override or None
         return self.default_max_duration_seconds
+
+    @property
+    def diarize(self) -> bool:
+        """True when ASR_DIARIZE is on and this provider can return speaker labels."""
+        return self.settings.asr_diarize and self.supports_diarization
 
     @abstractmethod
     def transcribe(
@@ -80,8 +88,20 @@ class TranscriptionProvider(ABC):
         return f"{self.name} (model: {self.model})"
 
 
+def _raw_speaker(raw: dict[str, Any]) -> str | None:
+    """The provider's speaker label as a string, or None when it has none."""
+    value = raw.get("speaker")
+    if value is None:
+        return None
+    label = str(value).strip()
+    return label or None
+
+
 def normalize_word(raw: dict[str, Any]) -> Word | None:
-    """Normalize a provider word entry into {"word", "start", "end"}."""
+    """Normalize a provider word entry into {"word", "start", "end"}.
+
+    A non-empty "speaker" is kept as given; label_speakers() renames it.
+    """
     token = raw.get("word") if "word" in raw else raw.get("text")
     if token is None:
         return None
@@ -91,15 +111,22 @@ def normalize_word(raw: dict[str, Any]) -> Word | None:
     except (KeyError, TypeError, ValueError):
         return None
     # Round to millisecond precision for consistency across providers
-    return {
+    word = {
         "word": str(token),
         "start": round(start, 3),
         "end": round(end, 3),
     }
+    speaker = _raw_speaker(raw)
+    if speaker is not None:
+        word["speaker"] = speaker
+    return word
 
 
 def normalize_segment(raw: dict[str, Any]) -> Segment | None:
-    """Normalize a provider segment entry into {"text", "start", "end"}."""
+    """Normalize a provider segment entry into {"text", "start", "end"}.
+
+    A non-empty "speaker" is kept as given; label_speakers() renames it.
+    """
     text = raw.get("text")
     if text is None:
         return None
@@ -111,11 +138,15 @@ def normalize_segment(raw: dict[str, Any]) -> Segment | None:
     cleaned = str(text).strip()
     if not cleaned:
         return None
-    return {
+    segment = {
         "text": cleaned,
         "start": round(start, 3),
         "end": round(end, 3),
     }
+    speaker = _raw_speaker(raw)
+    if speaker is not None:
+        segment["speaker"] = speaker
+    return segment
 
 
 def parse_whisper_json(payload: dict[str, Any]) -> Transcription:
@@ -144,3 +175,49 @@ def parse_whisper_json(payload: dict[str, Any]) -> Transcription:
                 words.append(word)
 
     return text, (words or None), (segments or None)
+
+
+def has_speakers(*items: list[dict[str, Any]] | None) -> bool:
+    """True when any word or segment carries a speaker label."""
+    return any("speaker" in item for entries in items for item in entries or ())
+
+
+def label_speakers(
+    words: list[Word] | None,
+    segments: list[Segment] | None,
+) -> tuple[list[Word] | None, list[Segment] | None]:
+    """Rename provider speaker labels to S1, S2, ... in order of first appearance.
+
+    Providers name speakers differently (SPEAKER_00, 0, speaker_0, A). Words and
+    segments share one mapping, so a word and its segment get the same label.
+    Entries are scanned by start time; at the same time a segment comes first.
+    """
+    timeline = sorted(
+        [*(segments or ()), *(words or ())],
+        key=lambda item: item["start"],
+    )
+    labels: dict[str, str] = {}
+    for item in timeline:
+        raw = item.get("speaker")
+        if raw is not None and raw not in labels:
+            labels[raw] = f"S{len(labels) + 1}"
+
+    def relabel(entries):
+        if entries is None:
+            return None
+        return [
+            {**item, "speaker": labels[item["speaker"]]} if "speaker" in item else item
+            for item in entries
+        ]
+
+    return relabel(words), relabel(segments)
+
+
+def strip_speakers(entries: list[dict[str, Any]] | None) -> list[dict[str, Any]] | None:
+    """Drop speaker labels, e.g. when ASR_DIARIZE is off."""
+    if entries is None:
+        return None
+    return [
+        {key: value for key, value in item.items() if key != "speaker"}
+        for item in entries
+    ]

@@ -119,6 +119,7 @@ behind a hosted API ([remote providers](#remote-providers)).
 | `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, `assemblyai-stt-3-7,universal-2` for `assemblyai`, not used by `whisper_asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; larger files are split into chunks. `0` disables the size check |
 | `ASR_MAX_DURATION` | _(provider limit)_ | Longest audio (seconds) sent in one request; longer audio is split into chunks. `0` disables the duration check |
+| `ASR_DIARIZE` | `false` | `true` keeps speaker labels on words and segments. Only `whisper_asr` supports it so far, see [speaker labels](#speaker-labels) |
 | `GROQ_API_KEY` | — | Required when `ASR_PROVIDER=groq` |
 | `WHISPER_ASR_URL` | `http://localhost:9000` | Required when `ASR_PROVIDER=whisper_asr` |
 | `OPENAI_ASR_URL` | `http://localhost:8090` | Base URL when `ASR_PROVIDER=openai`; requests go to `{url}/v1/audio/transcriptions` |
@@ -173,6 +174,38 @@ Set `ASR_PROVIDER=whisper_asr` and `WHISPER_ASR_URL=http://localhost:9000` (or `
 
 No API key is required. No file size limit. The model is chosen when the service starts, not
 with `ASR_MODEL`.
+
+##### Speaker labels
+
+With `ASR_DIARIZE=true`, VoiceVault asks whisper-asr-webservice which speaker said each word and
+segment (`diarize=true`). The labels are renamed to `S1`, `S2`, ... in the order the speakers first
+speak, and returned by the API as `speaker` on `transcript_words` and `transcript_segments`. The UI,
+subtitles and chat do not use them yet.
+
+whisper-asr-webservice only returns speakers with the WhisperX engine and a Hugging Face token:
+
+1. Create a token at <https://huggingface.co/settings/tokens>.
+2. With the same account, accept the user conditions of
+   [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1).
+3. Start the service with `ASR_ENGINE=whisperx` and `HF_TOKEN`:
+
+```bash
+docker run -d -p 9000:9000 \
+  -e ASR_ENGINE=whisperx -e ASR_MODEL=base -e HF_TOKEN=hf_... \
+  -v $PWD/whisper-cache:/root/.cache \
+  onerahmet/openai-whisper-asr-webservice:latest
+```
+
+When it loads its model, the service downloads the diarization model from Hugging Face, and
+WhisperX downloads an alignment model for each language on first use, so it needs internet access
+at least once. The volume at `/root/.cache` keeps the models between restarts.
+
+Without WhisperX or `HF_TOKEN` the service ignores the request for speakers and transcribes as
+usual; the ASR worker then stores the transcript without speakers and logs a warning once. Audio
+that is split into [chunks](#large-files) also loses its speaker labels, because the labels of one
+chunk do not match those of the next. `whisper_asr` has no limits by default, so this only happens
+when `ASR_MAX_FILE_SIZE` or `ASR_MAX_DURATION` is set. The other providers ignore `ASR_DIARIZE`,
+which the ASR worker says when it starts.
 
 #### OpenAI-compatible server (whisper.cpp)
 
