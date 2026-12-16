@@ -367,6 +367,11 @@ The system uses dynamic provider initialization:
   provider's `default_max_upload_bytes` (Groq: `MAX_FILE_SIZE`, 25 MB; self-hosted: none). Duration:
   `ASR_MAX_DURATION` (seconds, 0 = no check), else `default_max_duration_seconds` (AssemblyAI 10 h,
   ElevenLabs 15 h; probed with ffprobe only when a limit applies)
+- Speakers: `ASR_DIARIZE=true` keeps an optional `speaker` on words and segments. Only providers with
+  `supports_diarization` (`whisper_asr`: sends `diarize=true`, needs `ASR_ENGINE=whisperx` and `HF_TOKEN`
+  on the server) get it; `ASRService._transcribe_sync` renames labels to `S1`, `S2`, ... with
+  `label_speakers` and strips them otherwise, so with the setting off nothing changes. The chunk merge
+  drops speakers. The API omits `speaker` when unset (`TranscriptWord`/`TranscriptSegment` serializer)
 - Automatically converts audio to MP3 for compatibility
 
 **LLM Service** (`/api/app/services/chat_service.py`):

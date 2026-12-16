@@ -6,6 +6,11 @@ from loguru import logger
 
 from app.core.config import settings
 from app.services.asr_providers import Transcription, create_provider
+from app.services.asr_providers.base import (
+    has_speakers,
+    label_speakers,
+    strip_speakers,
+)
 from app.services.s3_service import S3Service
 from app.services.audio_conversion_service import AudioConversionService
 from app.services.audio_chunking_service import AudioChunkingService
@@ -17,11 +22,22 @@ class ASRService:
         # Files above this size or duration are split into chunks; None for no limit
         self.max_upload_bytes = self.provider.max_upload_bytes
         self.max_duration = getattr(self.provider, "max_duration_seconds", None)
+        # Speaker labels are kept only when ASR_DIARIZE is on and the provider
+        # asks its API for them; otherwise they are stripped
+        self.diarize = bool(getattr(self.provider, "diarize", False))
 
         logger.info(
             f"ASR Service initialized with provider: {self.provider.describe()}, "
             f"upload limit: {self._describe_limit()}",
         )
+        provider_settings = getattr(self.provider, "settings", None)
+        if self.diarize:
+            logger.info("Speaker labels requested (ASR_DIARIZE=true)")
+        elif getattr(provider_settings, "asr_diarize", False):
+            logger.warning(
+                f"ASR_DIARIZE is on, but the {self.provider.name} provider does not return "
+                "speaker labels yet; transcripts are stored without speakers",
+            )
         self._s3_service = None
         self._audio_conversion_service = None
         self._audio_chunking_service = None
@@ -308,6 +324,9 @@ class ASRService:
             cumulative_offset = 0.0
             any_words_seen = False
             any_segments_seen = False
+            # Speakers are labelled per chunk, so S1 in one chunk need not be
+            # S1 in the next; the merge drops them instead of mixing them up
+            speakers_dropped = False
 
             for i, chunk_path in enumerate(chunk_paths):
                 try:
@@ -356,6 +375,9 @@ class ASRService:
                         logger.warning(
                             f"Entry {entry_id}: Chunk {i + 1}/{len(chunk_paths)} returned empty transcript",
                         )
+
+                    if has_speakers(chunk_words, chunk_segments):
+                        speakers_dropped = True
 
                     if chunk_words:
                         any_words_seen = True
@@ -422,6 +444,12 @@ class ASRService:
             combined_words = all_words if any_words_seen else None
             combined_segments = all_segments if any_segments_seen else None
 
+            if speakers_dropped:
+                logger.info(
+                    f"Entry {entry_id}: Speaker labels dropped; they are not matched "
+                    f"across {len(chunk_paths)} chunks",
+                )
+
             logger.info(
                 f"Entry {entry_id}: Chunked transcription completed - {len(transcripts)} successful chunks, "
                 f"{len(combined_transcript)} total characters, "
@@ -478,7 +506,12 @@ class ASRService:
         language: str | None = None,
     ) -> Transcription:
         """Transcribe one file with the configured provider (blocking)."""
-        return self.provider.transcribe(file_path, language, entry_id)
+        text, words, segments = self.provider.transcribe(file_path, language, entry_id)
+        if self.diarize:
+            words, segments = label_speakers(words, segments)
+        else:
+            words, segments = strip_speakers(words), strip_speakers(segments)
+        return text, words, segments
 
     def validate_audio_file(self, s3_key: str) -> tuple[bool, str | None]:
         """Validate audio file in S3 for transcription - allows large files for chunking"""
