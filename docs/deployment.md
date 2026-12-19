@@ -46,7 +46,17 @@ The production environment template points `REGISTRY` at the maintained GitHub C
 | API | `ghcr.io/nezhar/voicevault/voicevault-api:latest` |
 | Worker | `ghcr.io/nezhar/voicevault/voicevault-worker:latest` |
 
-Pin `VERSION` to a release tag such as `0.5.0` when you need repeatable deployments. The `next` tag tracks the `main` branch.
+`VERSION` selects one of these tags:
+
+| Tag | Contents |
+|-----|----------|
+| `latest` | The most recent release (the default) |
+| `X.Y.Z` | A release, e.g. `0.5.0`; pin one when you need repeatable deployments |
+| `next` | The `main` branch, rebuilt on every change |
+
+The images are built by GitHub Actions (`.github/workflows/images.yml`) for `linux/amd64` and
+`linux/arm64`, so they also run on ARM servers. Releases up to `0.5.0` were built by hand and are
+`linux/amd64` only.
 
 ```bash
 docker compose -f compose.prod.yml pull

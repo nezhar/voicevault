@@ -60,7 +60,7 @@ Published service images are available from GitHub Container Registry:
 | API | `ghcr.io/nezhar/voicevault/voicevault-api:latest` |
 | Worker | `ghcr.io/nezhar/voicevault/voicevault-worker:latest` |
 
-Pull them directly with `docker compose pull`, or pin `VERSION` in `.env` to a release tag such as `0.5.0`. The `next` tag tracks the `main` branch.
+Pull them directly with `docker compose pull`, or pin `VERSION` in `.env` to a release tag such as `0.5.0`. `latest` is the most recent release and `next` tracks the `main` branch. The images are built for `linux/amd64` and `linux/arm64`.
 
 | Service | URL |
 |---------|-----|
