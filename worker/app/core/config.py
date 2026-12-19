@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # is split into chunks. Unset uses the provider's own limit (e.g. 10 hours
     # for AssemblyAI, none for most others); 0 disables the duration check.
     asr_max_duration: int | None = None
+    # Ask the provider for speaker labels (diarization). Only whisper_asr
+    # supports it so far, and only with ASR_ENGINE=whisperx and HF_TOKEN set on
+    # whisper-asr-webservice; other providers ignore it.
+    asr_diarize: bool = False
 
     # Whisper ASR Webservice Configuration (only if ASR_PROVIDER=whisper_asr)
     whisper_asr_url: str = "http://localhost:9000"

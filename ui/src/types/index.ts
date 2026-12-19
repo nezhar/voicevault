@@ -5,12 +5,16 @@ export interface TranscriptWord {
   word: string;
   start: number;
   end: number;
+  /** S1, S2, ... when the transcript was diarized (ASR_DIARIZE); absent otherwise */
+  speaker?: string;
 }
 
 export interface TranscriptSegment {
   text: string;
   start: number;
   end: number;
+  /** S1, S2, ... when the transcript was diarized (ASR_DIARIZE); absent otherwise */
+  speaker?: string;
 }
 
 export interface Entry {

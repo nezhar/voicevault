@@ -7,6 +7,7 @@ from app.core.config import Settings
 from app.services.asr_providers.base import (
     Transcription,
     TranscriptionProvider,
+    has_speakers,
     parse_whisper_json,
 )
 
@@ -15,11 +16,15 @@ class WhisperASRProvider(TranscriptionProvider):
     """Self-hosted whisper-asr-webservice (POST /asr)."""
 
     name = "whisper_asr"
+    # diarize=true returns speakers with ASR_ENGINE=whisperx and HF_TOKEN set
+    supports_diarization = True
 
     def __init__(self, settings: Settings, http: httpx.Client | None = None):
         super().__init__(settings)
         self.base_url = settings.whisper_asr_url.rstrip("/")
         self.http = http or httpx.Client()
+        # Warn about a server that ignores diarize=true only once per process
+        self._warned_no_speakers = False
         logger.info(f"Using whisper-asr-webservice at {self.base_url}")
 
     def describe(self) -> str:
@@ -40,6 +45,8 @@ class WhisperASRProvider(TranscriptionProvider):
         params = {"output": "json", "encode": "true", "word_timestamps": "true"}
         if language:
             params["language"] = language
+        if self.diarize:
+            params["diarize"] = "true"
         try:
             with open(file_path, "rb") as audio_file:
                 files = {
@@ -74,7 +81,28 @@ class WhisperASRProvider(TranscriptionProvider):
                 "word- and segment-level timestamps unavailable",
             )
             return (response.text.strip() or None), None, None
-        return parse_whisper_json(payload)
+        text, words, segments = parse_whisper_json(payload)
+        if self.diarize:
+            self._check_speakers(response, words, segments)
+        return text, words, segments
+
+    def _check_speakers(self, response: httpx.Response, words, segments) -> None:
+        """Warn once when speakers were requested but the server returned none.
+
+        whisper-asr-webservice ignores diarize=true unless it runs the whisperx
+        engine with HF_TOKEN set, and answers normally without speakers.
+        """
+        if self._warned_no_speakers or not (words or segments):
+            return
+        if has_speakers(words, segments):
+            return
+        self._warned_no_speakers = True
+        engine = response.headers.get("Asr-Engine") or "unknown"
+        logger.warning(
+            "ASR_DIARIZE is on, but whisper-asr-webservice returned no speaker labels "
+            f"(engine: {engine}). Speakers need ASR_ENGINE=whisperx and HF_TOKEN on "
+            "whisper-asr-webservice; transcripts are stored without speakers.",
+        )
 
     def health_check(self) -> bool:
         try:

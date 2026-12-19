@@ -1,7 +1,14 @@
 import json
 from enum import Enum
 
-from pydantic import BaseModel, Field, HttpUrl, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    HttpUrl,
+    computed_field,
+    field_validator,
+    model_serializer,
+)
 from typing import Any, Literal
 from datetime import datetime, timezone
 from uuid import UUID
@@ -24,12 +31,26 @@ def _normalize_language(value: Any) -> Any:
     return value
 
 
+def _drop_unset_speaker(data: dict[str, Any]) -> dict[str, Any]:
+    # Only this key is left out when unset, so transcripts without speakers
+    # serialize exactly as before; other null fields stay in the response
+    if data.get("speaker") is None:
+        data.pop("speaker", None)
+    return data
+
+
 class TranscriptWord(BaseModel):
     """A single transcribed word with start/end timestamps in seconds (millisecond precision)."""
 
     word: str
     start: float
     end: float
+    # S1, S2, ... when the ASR provider labelled speakers (ASR_DIARIZE); omitted otherwise
+    speaker: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        return _drop_unset_speaker(handler(self))
 
 
 class TranscriptSegment(BaseModel):
@@ -38,6 +59,12 @@ class TranscriptSegment(BaseModel):
     text: str
     start: float
     end: float
+    # S1, S2, ... when the ASR provider labelled speakers (ASR_DIARIZE); omitted otherwise
+    speaker: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler):
+        return _drop_unset_speaker(handler(self))
 
 
 class SubtitleFormat(str, Enum):
