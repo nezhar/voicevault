@@ -199,6 +199,58 @@ class ChatServiceTests(IsolatedAsyncioTestCase):
         service = make_service([], response=httpx.Response(200, json=empty))
         self.assertFalse(await service.health_check())
 
+    async def test_chat_sends_the_given_system_prompt_before_the_history(self):
+        requests = []
+        service = make_service(requests)
+
+        await service.chat_with_entry(
+            ENTRY,
+            "And then?",
+            [
+                {"role": "user", "content": "First"},
+                {"role": "system", "content": "ignored"},
+                {"role": "assistant", "content": "Reply"},
+            ],
+            system_prompt="Custom chat prompt",
+        )
+
+        messages = json.loads(requests[0].content)["messages"]
+        self.assertEqual(
+            messages,
+            [
+                {"role": "system", "content": "Custom chat prompt"},
+                {"role": "user", "content": "First"},
+                {"role": "assistant", "content": "Reply"},
+                {"role": "user", "content": "And then?"},
+            ],
+        )
+
+    async def test_chat_without_a_prompt_uses_the_rendered_default(self):
+        requests = []
+        service = make_service(requests)
+
+        await service.chat_with_entry(ENTRY, "Explain")
+
+        system = json.loads(requests[0].content)["messages"][0]
+        self.assertEqual(system["role"], "system")
+        self.assertIn('transcript from "Meeting"', system["content"])
+        self.assertIn("TRANSCRIPT:\nNotes", system["content"])
+
+    async def test_summary_sends_the_prompt_and_the_transcript(self):
+        requests = []
+        service = make_service(requests)
+
+        await service.generate_summary(ENTRY, system_prompt="Custom summary prompt")
+
+        messages = json.loads(requests[0].content)["messages"]
+        self.assertEqual(
+            messages,
+            [
+                {"role": "system", "content": "Custom summary prompt"},
+                {"role": "user", "content": "Notes"},
+            ],
+        )
+
     def test_requires_base_url_and_model(self):
         for missing in ("llm_base_url", "llm_model"):
             with self.subTest(missing=missing):

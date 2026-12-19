@@ -466,8 +466,20 @@ configurator `templates.manage` (admins hold it; 404 otherwise):
 - `PUT /api/prompt-templates/{id}` - Update (`templates.manage`, 404 otherwise)
 - `DELETE /api/prompt-templates/{id}` - Delete (`templates.manage`, 404 otherwise)
 
-The UI shows the floating "Templates" button and the manager modal only when
-`/api/auth/me` lists `templates.manage` in `capabilities`.
+### System Prompts
+The editable system prompts of the chat (`chat`) and summary (`summary`) LLM calls
+(`app/services/system_prompt_service.py`, table `system_prompts`, seeded with
+`DEFAULT_PROMPTS` on startup). Placeholders `{entry_title}`, `{transcript}`, `{speakers}`
+and `{additional_context}` are filled per entry; a summary also gets the transcript as
+the user message. `validate_prompt_body` refuses (422, string `detail`) a blank body, an
+unknown placeholder, an unmatched brace and a chat prompt without `{transcript}`. All
+routes need `templates.manage` (404 otherwise):
+- `GET /api/system-prompts/` - Both prompts
+- `PUT /api/system-prompts/{task}` - Replace the body (`{"body": "..."}`)
+- `POST /api/system-prompts/{task}/reset` - Restore the default
+
+The UI shows the floating "Settings" button and the settings modal (prompt templates and
+system prompts) only when `/api/auth/me` lists `templates.manage` in `capabilities`.
 
 ### Admin
 In `none`/`token` mode the single shared local user is the admin, so this works with no

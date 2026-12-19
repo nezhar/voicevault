@@ -48,8 +48,9 @@ same S3 requests.
 ### Admin dashboard access
 
 Who reaches the read-only `/admin` dashboard and the `/api/admin` endpoints
-depends on the auth mode. The same rule decides who may open the prompt
-template configurator and write to `/api/prompt-templates`:
+depends on the auth mode. The same rule decides who may open the settings
+for prompt templates and system prompts, and write to `/api/prompt-templates`
+and `/api/system-prompts`:
 
 | `AUTH_MODE` | Who is admin |
 |-------------|--------------|
@@ -83,7 +84,7 @@ worth stating explicitly:
 
 Admins hold every capability. Other users can be given parts of the admin area
 with the capabilities `admin.view` (read) and `admin.manage` (change), and the
-template configurator with `templates.manage`, under Admin -> Permissions; see
+prompt templates and system prompts with `templates.manage`, under Admin -> Permissions; see
 [authentication.md](./authentication.md#capabilities-groups-and-content-access).
 
 ### Capabilities and groups

@@ -8,7 +8,7 @@ import { EntryMetadataModal } from './components/EntryMetadataModal';
 import { TranscriptTimestampModal } from './components/TranscriptTimestampModal';
 import { MoveToProjectModal } from './components/MoveToProjectModal';
 import { Login } from './components/Login';
-import { PromptTemplateManager } from './components/PromptTemplateManager';
+import { SettingsModal } from './components/SettingsModal';
 import { SearchBar } from './components/SearchBar';
 import { Sidebar } from './components/Sidebar';
 import { CreateProjectModal } from './components/CreateProjectModal';
@@ -27,6 +27,7 @@ import {
   PromptTemplate,
   PromptTemplateCreate,
   PromptTemplateUpdate,
+  SystemPrompt,
 } from './types';
 import 'highlight.js/styles/github.css';
 
@@ -45,6 +46,9 @@ function App() {
   const [promptTemplates, setPromptTemplates] = useState<PromptTemplate[]>([]);
   const [promptTemplatesLoading, setPromptTemplatesLoading] = useState(false);
   const [promptTemplatesError, setPromptTemplatesError] = useState<string | null>(null);
+  const [systemPrompts, setSystemPrompts] = useState<SystemPrompt[]>([]);
+  const [systemPromptsLoading, setSystemPromptsLoading] = useState(false);
+  const [systemPromptsError, setSystemPromptsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null);
   const [page, setPage] = useState(1);
@@ -136,6 +140,20 @@ function App() {
     }
   }, [sortPromptTemplates]);
 
+  const fetchSystemPrompts = useCallback(async () => {
+    setSystemPromptsLoading(true);
+    setSystemPromptsError(null);
+
+    try {
+      setSystemPrompts(await entryApi.getSystemPrompts());
+    } catch (error) {
+      console.error('Failed to fetch system prompts:', error);
+      setSystemPromptsError('Failed to load system prompts.');
+    } finally {
+      setSystemPromptsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (isAuthenticated) {
       setLoading(true);
@@ -150,8 +168,9 @@ function App() {
     // active templates itself, so non-admins never make this call.
     if (isAuthenticated && isAdmin) {
       fetchPromptTemplates();
+      fetchSystemPrompts();
     }
-  }, [isAuthenticated, isAdmin, fetchPromptTemplates]);
+  }, [isAuthenticated, isAdmin, fetchPromptTemplates, fetchSystemPrompts]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -192,6 +211,8 @@ function App() {
     setEntries([]);
     setPromptTemplates([]);
     setPromptTemplatesError(null);
+    setSystemPrompts([]);
+    setSystemPromptsError(null);
     setSelectedEntry(null);
     setPage(1);
     setSearchQuery('');
@@ -312,6 +333,20 @@ function App() {
   const handleDeletePromptTemplate = async (id: string) => {
     await entryApi.deletePromptTemplate(id);
     setPromptTemplates((prev) => prev.filter((template) => template.id !== id));
+  };
+
+  const replaceSystemPrompt = (updated: SystemPrompt) => {
+    setSystemPrompts((prev) =>
+      prev.map((prompt) => (prompt.task === updated.task ? updated : prompt)),
+    );
+  };
+
+  const handleUpdateSystemPrompt = async (task: string, body: string) => {
+    replaceSystemPrompt(await entryApi.updateSystemPrompt(task, body));
+  };
+
+  const handleResetSystemPrompt = async (task: string) => {
+    replaceSystemPrompt(await entryApi.resetSystemPrompt(task));
   };
 
   const hasMore = entries.length < total;
@@ -565,13 +600,13 @@ function App() {
               left: 'max(1rem, env(safe-area-inset-left))',
               bottom: 'max(1rem, env(safe-area-inset-bottom))',
             }}
-            aria-label="Open prompt template settings"
+            aria-label="Open settings"
           >
             <Settings className="h-4 w-4" />
-            <span>Templates</span>
+            <span>Settings</span>
           </button>
 
-          <PromptTemplateManager
+          <SettingsModal
             templates={promptTemplates}
             isOpen={isTemplateManagerOpen}
             isLoading={promptTemplatesLoading}
@@ -580,6 +615,11 @@ function App() {
             onCreate={handleCreatePromptTemplate}
             onUpdate={handleUpdatePromptTemplate}
             onDelete={handleDeletePromptTemplate}
+            systemPrompts={systemPrompts}
+            systemPromptsLoading={systemPromptsLoading}
+            systemPromptsError={systemPromptsError}
+            onUpdateSystemPrompt={handleUpdateSystemPrompt}
+            onResetSystemPrompt={handleResetSystemPrompt}
           />
         </>
       )}

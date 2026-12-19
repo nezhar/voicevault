@@ -43,10 +43,10 @@ graph TB
 ## Services
 
 ### UI (`/ui`)
-React 18 + TypeScript + Vite frontend served by Nginx on port 3000. Provides drag-and-drop file upload, real-time entry status, interactive chat, and prompt template management.
+React 18 + TypeScript + Vite frontend served by Nginx on port 3000. Provides drag-and-drop file upload, real-time entry status, interactive chat, and settings for prompt templates and system prompts.
 
 ### API (`/api`)
-FastAPI backend on port 8000. Handles entry CRUD, file uploads, chat, prompt templates, and optional Bearer token authentication. Database tables are created automatically on startup via `Base.metadata.create_all()` — no manual migrations needed for development.
+FastAPI backend on port 8000. Handles entry CRUD, file uploads, chat, prompt templates, system prompts, and optional Bearer token authentication. Database tables are created automatically on startup via `Base.metadata.create_all()` — no manual migrations needed for development.
 
 ### Download Worker (`/worker`, `WORKER_MODE=download`)
 Polls for entries with `entry_type=url` and `status=NEW`. Downloads audio/video via yt-dlp, extracts audio with FFmpeg, uploads to S3, and advances status to `IN_PROGRESS`.
@@ -55,7 +55,7 @@ Polls for entries with `entry_type=url` and `status=NEW`. Downloads audio/video 
 Polls for entries with `status=IN_PROGRESS`. Fetches audio from S3, transcribes via the configured ASR provider, stores the transcript, and advances status to `READY`.
 
 ### Database
-PostgreSQL 17. Stores entry metadata, transcripts, chat history, and prompt templates.
+PostgreSQL 17. Stores entry metadata, transcripts, chat history, prompt templates, and system prompts.
 
 ### Object Storage
 Any S3-compatible provider. Stores original uploads and processed audio files. MinIO is used locally via Docker Compose.
