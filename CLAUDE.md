@@ -144,6 +144,17 @@ alembic downgrade -1
 alembic history
 ```
 
+### Container Images
+`.github/workflows/images.yml` builds `ui`, `api` and `worker` for `linux/amd64` and `linux/arm64`
+(QEMU) and pushes them to `ghcr.io/nezhar/voicevault/voicevault-{ui,api,worker}` with `GITHUB_TOKEN`:
+- Pull requests touching `api/`, `ui/`, `worker/` or the workflow: build only, nothing is pushed
+- Push to `main`: `next`
+- Published GitHub release `X.Y.Z`: `X.Y.Z`, plus `latest` unless it is a pre-release
+- Manual run (`workflow_dispatch`, input `release`): rebuilds an existing release tag, `latest` optional
+
+To release, publish a GitHub release with a new `X.Y.Z` tag on `main`. Each package must grant the
+repository write access (package settings → Manage Actions access) for the push to succeed.
+
 ### Production Deployment
 ```bash
 # Production uses compose.prod.yml with self-contained containers
