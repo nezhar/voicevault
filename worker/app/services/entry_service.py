@@ -7,12 +7,32 @@ from loguru import logger
 
 from app.models.entry import Entry, EntryStatus, SourceType
 from app.core.config import settings
+from app.services.callback_service import CallbackDispatcher, callbacks
 from app.services.entry_metrics import count_words, duration_from_segments
+
+# What the callback of a finished entry needs
+CALLBACK_COLUMNS = (
+    Entry.id,
+    Entry.title,
+    Entry.status,
+    Entry.source_type,
+    Entry.language,
+    Entry.duration_seconds,
+    Entry.word_count,
+    Entry.error_message,
+    Entry.callback_url,
+    Entry.callback_secret,
+)
 
 
 class EntryService:
-    def __init__(self, db: AsyncSession):
+    def __init__(
+        self,
+        db: AsyncSession,
+        callback_dispatcher: CallbackDispatcher | None = None,
+    ):
         self.db = db
+        self.callbacks = callback_dispatcher or callbacks
 
     async def fetch_new_entries_for_download(self, limit: int = None) -> list[Entry]:
         """Fetch NEW entries with URLs for download processing"""
@@ -108,12 +128,28 @@ class EntryService:
             await self.db.commit()
 
             logger.info(f"Updated entry {entry_id} status to {status}")
-            return True
-
         except Exception as e:
             logger.error(f"Failed to update entry {entry_id}: {str(e)}")
             await self.db.rollback()
             return False
+
+        if status == EntryStatus.ERROR:
+            await self._entry_finished(entry_id)
+        return True
+
+    async def _entry_finished(self, entry_id: UUID) -> None:
+        """Start the entry's callback, if it has one; never fails the caller."""
+
+        try:
+            result = await self.db.execute(
+                select(*CALLBACK_COLUMNS).where(Entry.id == entry_id),
+            )
+            row = result.first()
+            if row is not None and row.callback_url:
+                self.callbacks.entry_finished(dict(row._mapping))
+        except Exception as e:
+            logger.error(f"Could not start the callback for entry {entry_id}: {e}")
+            await self.db.rollback()
 
     async def update_entry_file_path(
         self,
@@ -192,9 +228,11 @@ class EntryService:
                 f"{len(transcript_segments) if transcript_segments else 0} segments, "
                 f"{values['duration_seconds'] or 0:.1f}s audio)",
             )
-            return True
 
         except Exception as e:
             logger.error(f"Failed to update transcript for entry {entry_id}: {str(e)}")
             await self.db.rollback()
             return False
+
+        await self._entry_finished(entry_id)
+        return True

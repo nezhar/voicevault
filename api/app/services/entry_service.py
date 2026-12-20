@@ -26,6 +26,8 @@ class EntryService:
         project_id: UUID | None = None,
         file_size_bytes: int | None = None,
         word_count: int | None = None,
+        callback_url: str | None = None,
+        callback_secret: str | None = None,
     ) -> Entry:
         """Create a new entry"""
 
@@ -41,6 +43,8 @@ class EntryService:
             project_id=project_id,
             file_size_bytes=file_size_bytes,
             word_count=word_count,
+            callback_url=callback_url,
+            callback_secret=callback_secret,
         )
 
         self.db.add(entry)

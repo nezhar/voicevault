@@ -43,9 +43,11 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN file_size_bytes BIGINT",
                 "ALTER TABLE entries ADD COLUMN duration_seconds DOUBLE PRECISION",
                 "ALTER TABLE entries ADD COLUMN word_count INTEGER",
+                "ALTER TABLE entries ADD COLUMN callback_url VARCHAR(2048)",
+                "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 4)
+        self.assertEqual(connection.execute.call_count, 6)
 
     @patch("app.db.database.text", side_effect=lambda statement: statement)
     @patch("app.db.database.inspect")
@@ -82,9 +84,11 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN file_size_bytes BIGINT",
                 "ALTER TABLE entries ADD COLUMN duration_seconds DOUBLE PRECISION",
                 "ALTER TABLE entries ADD COLUMN word_count INTEGER",
+                "ALTER TABLE entries ADD COLUMN callback_url VARCHAR(2048)",
+                "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 5)
+        self.assertEqual(connection.execute.call_count, 7)
 
     @patch("app.db.database.inspect")
     def test_skips_when_all_columns_exist(self, inspect_mock):
@@ -102,6 +106,8 @@ class EntrySchemaRepairTests(TestCase):
             {"name": "file_size_bytes"},
             {"name": "duration_seconds"},
             {"name": "word_count"},
+            {"name": "callback_url"},
+            {"name": "callback_secret"},
         ]
         inspect_mock.return_value = inspector
 
@@ -176,4 +182,49 @@ class EntrySchemaRepairTests(TestCase):
         self.assertIn(
             "ALTER TABLE entries ADD COLUMN word_count INTEGER",
             statements,
+        )
+
+    @patch("app.db.database.text", side_effect=lambda statement: statement)
+    @patch("app.db.database.inspect")
+    def test_adds_callback_columns_to_upload_links(self, inspect_mock, text_mock):
+        complete_entries = [
+            {"name": name}
+            for name in (
+                "id",
+                "archived",
+                "speakers",
+                "additional_context",
+                "transcript_words",
+                "transcript_segments",
+                "user_id",
+                "project_id",
+                "file_size_bytes",
+                "duration_seconds",
+                "word_count",
+                "callback_url",
+                "callback_secret",
+            )
+        ]
+        inspector = MagicMock()
+        inspector.get_table_names.return_value = ["entries", "upload_sessions"]
+        inspector.get_columns.side_effect = lambda table: (
+            complete_entries if table == "entries" else [{"name": "id"}]
+        )
+        inspect_mock.return_value = inspector
+
+        connection = MagicMock()
+        begin_context = MagicMock()
+        begin_context.__enter__.return_value = connection
+        begin_context.__exit__.return_value = None
+
+        with patch.object(database.engine, "begin", return_value=begin_context):
+            database.ensure_entry_schema()
+
+        statements = [call.args[0] for call in text_mock.call_args_list]
+        self.assertEqual(
+            statements,
+            [
+                "ALTER TABLE upload_sessions ADD COLUMN callback_url VARCHAR(2048)",
+                "ALTER TABLE upload_sessions ADD COLUMN callback_secret VARCHAR(255)",
+            ],
         )

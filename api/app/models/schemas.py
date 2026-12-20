@@ -8,6 +8,7 @@ from pydantic import (
     computed_field,
     field_validator,
     model_serializer,
+    model_validator,
 )
 from typing import Any, Literal
 from datetime import datetime, timezone
@@ -16,6 +17,11 @@ from .entry import EntryStatus, SourceType
 from .project import AccessRequestStatus, ProjectRole
 from .upload_session import UploadState
 from app.core.timeutils import UTCDatetime, utcnow
+from app.core.callbacks import (
+    CALLBACK_SECRET_DESCRIPTION,
+    CALLBACK_URL_DESCRIPTION,
+    normalize_callback,
+)
 from app.core.capabilities import normalize_token_capabilities
 
 
@@ -71,7 +77,28 @@ class SubtitleFormat(str, Enum):
     SRT = "srt"
 
 
-class EntryCreate(BaseModel):
+class CallbackFields(BaseModel):
+    """Optional callback once processing ends; see app/core/callbacks.py."""
+
+    callback_url: str | None = Field(
+        default=None,
+        description=CALLBACK_URL_DESCRIPTION,
+    )
+    callback_secret: str | None = Field(
+        default=None,
+        description=CALLBACK_SECRET_DESCRIPTION,
+    )
+
+    @model_validator(mode="after")
+    def _check_callback(self):
+        self.callback_url, self.callback_secret = normalize_callback(
+            self.callback_url,
+            self.callback_secret,
+        )
+        return self
+
+
+class EntryCreate(CallbackFields):
     title: str
     source_url: HttpUrl | None = None
     language: str | None = Field(default=None, max_length=16)
@@ -584,7 +611,7 @@ class AdminUserListResponse(BaseModel):
     users: list[AdminUserStatsResponse]
 
 
-class UploadSessionCreate(BaseModel):
+class UploadSessionCreate(CallbackFields):
     """An upload link; every field is optional and checked again on upload."""
 
     title: str | None = Field(default=None, max_length=255)

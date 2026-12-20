@@ -111,6 +111,11 @@ class Settings(BaseSettings):
     # Delete each transcript from AssemblyAI once VoiceVault has stored it
     assemblyai_delete_transcripts: bool = True
 
+    # Callbacks (callback_url on an entry): by default the host must resolve to
+    # public addresses only, so an uploader cannot make the worker call services
+    # on its own network. Allow it when your receivers run there.
+    callback_allow_private_networks: bool = False
+
     # Logging
     log_level: str = "INFO"
 
