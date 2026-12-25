@@ -222,14 +222,13 @@ class CallbackDispatcher:
         message_id: str,
         body: bytes,
     ) -> int:
-        target, extra_headers, extensions = await self._target(url)
+        targets = await self._targets(url)
         timestamp = str(int(self._clock()))
         headers = {
             "Content-Type": "application/json",
             "User-Agent": USER_AGENT,
             "webhook-id": message_id,
             "webhook-timestamp": timestamp,
-            **extra_headers,
         }
         if secret:
             headers["webhook-signature"] = sign(secret, message_id, timestamp, body)
@@ -243,20 +242,34 @@ class CallbackDispatcher:
             # applies.
             trust_env=settings.callback_allow_private_networks,
         ) as client:
-            async with client.stream(
-                "POST",
-                target,
-                content=body,
-                headers=headers,
-                extensions=extensions,
-            ) as response:
-                return response.status_code
+            for position, (target, extra_headers, extensions) in enumerate(
+                targets,
+                start=1,
+            ):
+                try:
+                    async with client.stream(
+                        "POST",
+                        target,
+                        content=body,
+                        headers={**headers, **extra_headers},
+                        extensions=extensions,
+                    ) as response:
+                        return response.status_code
+                except (httpx.ConnectError, httpx.ConnectTimeout):
+                    # Nothing reached the receiver, so the next checked address
+                    # (e.g. IPv4 after an unreachable IPv6 one) is safe to try.
+                    if position == len(targets):
+                        raise
 
-    async def _target(
+    async def _targets(
         self,
         raw_url: str,
-    ) -> tuple[httpx.URL, dict[str, str], dict[str, Any]]:
-        """The URL to connect to, with the Host header and TLS name it needs."""
+    ) -> list[tuple[httpx.URL, dict[str, str], dict[str, Any]]]:
+        """The URLs to try in order, with the Host header and TLS name each needs.
+
+        One per checked address: pinning bypasses the HTTP client's own
+        fallback across the addresses of a name.
+        """
 
         try:
             url = httpx.URL(raw_url)
@@ -265,7 +278,7 @@ class CallbackDispatcher:
         if url.scheme not in ("http", "https") or not url.raw_host:
             raise CallbackRefused("the callback URL must be an http or https URL")
         if settings.callback_allow_private_networks:
-            return url, {}, {}
+            return [(url, {}, {})]
 
         host = url.raw_host.decode("ascii")
         try:
@@ -282,15 +295,17 @@ class CallbackDispatcher:
                     f"{host} resolves to {address}, which is not a public address "
                     "(CALLBACK_ALLOW_PRIVATE_NETWORKS=true allows it)",
                 )
-        address = str(addresses[0])
-        if address == url.host:
-            return url, {}, {}
+        if str(addresses[0]) == url.host:
+            return [(url, {}, {})]
         extensions = {"sni_hostname": host} if url.scheme == "https" else {}
-        return (
-            url.copy_with(host=address),
-            {"Host": url.netloc.decode("ascii")},
-            extensions,
-        )
+        return [
+            (
+                url.copy_with(host=str(address)),
+                {"Host": url.netloc.decode("ascii")},
+                extensions,
+            )
+            for address in addresses
+        ]
 
 
 callbacks = CallbackDispatcher()

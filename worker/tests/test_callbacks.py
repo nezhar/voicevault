@@ -251,6 +251,47 @@ class DeliveryTests(IsolatedAsyncioTestCase):
         self.assertEqual(resolver.calls, [])
         self.assertEqual(str(receiver.requests[0].url), "http://receiver:9000/hook")
 
+    async def test_next_checked_address_is_tried_when_one_is_unreachable(self):
+        ipv6 = ipaddress.ip_address("2606:2800:220:1:248:1893:25c8:1946")
+        receiver, sleeps = Receiver(httpx.ConnectError("unreachable"), 204), []
+        delivered = await dispatcher(
+            receiver,
+            Resolver([ipv6, PUBLIC_IP]),
+            sleeps,
+        ).deliver("https://hooks.example.com/vv", SECRET, {}, ENTRY_ID)
+
+        self.assertTrue(delivered)
+        self.assertEqual(sleeps, [], "both addresses belong to the first attempt")
+        first, second = receiver.requests
+        self.assertEqual(str(first.url), f"https://[{ipv6}]/vv")
+        self.assertEqual(str(second.url), "https://93.184.216.34/vv")
+        for request in (first, second):
+            self.assertEqual(request.headers["host"], "hooks.example.com")
+            self.assertEqual(request.extensions["sni_hostname"], "hooks.example.com")
+        self.assertEqual(
+            first.headers["webhook-signature"],
+            second.headers["webhook-signature"],
+        )
+
+    async def test_only_connection_failures_move_to_the_next_address(self):
+        other = ipaddress.ip_address("93.184.216.35")
+        for failure, requests in (
+            # every address unreachable: one attempt is all of them
+            (httpx.ConnectError("unreachable"), 2),
+            # the request may have arrived: never send it again elsewhere
+            (httpx.ReadTimeout("slow"), 1),
+        ):
+            with self.subTest(failure=type(failure).__name__):
+                receiver, sleeps = Receiver(failure), []
+                delivered = await dispatcher(
+                    receiver,
+                    Resolver([PUBLIC_IP, other]),
+                    sleeps,
+                ).deliver("https://hooks.example.com/vv", None, {}, ENTRY_ID)
+                self.assertFalse(delivered)
+                self.assertEqual(len(sleeps), 3)
+                self.assertEqual(len(receiver.requests), 4 * requests)
+
     async def test_proxy_settings_apply_only_without_the_address_check(self):
         clients = []
         real_client = httpx.AsyncClient
