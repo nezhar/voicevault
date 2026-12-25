@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from typing import Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -37,6 +37,26 @@ class Settings(BaseSettings):
     # Seconds to wait for a complete reply (replies are not streamed, so this
     # covers thinking too). Unset keeps the built-in 120 s.
     llm_timeout: float | None = Field(default=None, gt=0)
+    # Long transcripts: a chat or summary over a transcript above the chunk
+    # size is answered by map-reduce over overlapping sections instead of one
+    # request. Sizes are estimated tokens (about 4 characters each).
+    chat_chunk_size: int = Field(default=8000, ge=500)
+    chat_chunk_overlap: int = Field(default=300, ge=0)
+    summary_chunk_size: int = Field(default=8000, ge=500)
+    summary_chunk_overlap: int = Field(default=300, ge=0)
+
+    @model_validator(mode="after")
+    def _overlap_below_half_the_chunk(self):
+        for task in ("chat", "summary"):
+            size = getattr(self, f"{task}_chunk_size")
+            overlap = getattr(self, f"{task}_chunk_overlap")
+            if overlap * 2 > size:
+                name = task.upper()
+                raise ValueError(
+                    f"{name}_CHUNK_OVERLAP ({overlap}) must be at most half of "
+                    f"{name}_CHUNK_SIZE ({size})",
+                )
+        return self
 
     # Authentication
     access_token: str | None = None  # Global access token (token mode)
