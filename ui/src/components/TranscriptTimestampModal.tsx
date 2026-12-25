@@ -1,14 +1,36 @@
-import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import axios from 'axios';
 import { Dialog, Transition } from '@headlessui/react';
-import { AlertCircle, Loader2, Lock, Unlock, X } from 'lucide-react';
+import { AlertCircle, Check, Loader2, Lock, PenLine, Undo2, Unlock, X } from 'lucide-react';
 import { entryApi } from '../services/api';
-import { Entry, TranscriptSegment, TranscriptWord } from '../types';
+import {
+  Entry,
+  TranscriptLine as EditableLine,
+  TranscriptSegment,
+  TranscriptWord,
+  isTranscriptEditable,
+} from '../types';
+import { errorFrom } from '../utils/errors';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 
 interface TranscriptTimestampModalProps {
   entry: Entry;
   isOpen: boolean;
   onClose: () => void;
+  // The caller may edit the transcript (editor role and entries.edit).
+  canEdit?: boolean;
+  // Open straight in edit mode.
+  startEditing?: boolean;
+  // A line was saved: the entry's transcript changed.
+  onTranscriptChanged?: (entryId: string) => void;
 }
 
 type TranscriptLineKind = 'word' | 'segment';
@@ -107,7 +129,7 @@ const segmentsToLines = (segments: TranscriptSegment[]): TranscriptLine[] =>
 
 // Locate the line containing a given audio time. Words have small gaps, so a
 // linear scan with "last line whose start ≤ time" is robust and cheap.
-const findActiveLineIndex = (lines: TranscriptLine[], time: number): number => {
+const findActiveLineIndex = (lines: { start: number }[], time: number): number => {
   if (!lines.length || time < lines[0].start) return -1;
   let lo = 0;
   let hi = lines.length - 1;
@@ -119,10 +141,30 @@ const findActiveLineIndex = (lines: TranscriptLine[], time: number): number => {
   return lo;
 };
 
+const conflictMessage = (current: string) =>
+  `Someone else changed this line to “${current}”. Save again to replace it with your text, or press Esc to keep theirs.`;
+
+// A textarea as tall as its text, so a line reads like the transcript around it.
+const LineField: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }> = (
+  props,
+) => {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [props.value]);
+  return <textarea ref={ref} rows={1} {...props} />;
+};
+
 export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> = ({
   entry,
   isOpen,
   onClose,
+  canEdit = false,
+  startEditing = false,
+  onTranscriptChanged,
 }) => {
   const lines = useMemo<TranscriptLine[]>(() => {
     if (entry.transcript_words && entry.transcript_words.length > 0) {
@@ -148,9 +190,31 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
   const [currentTime, setCurrentTime] = useState(0);
   const [autoScroll, setAutoScroll] = useState(true);
 
+  // Edit mode works on the server's lines: each one is saved on its own and
+  // stored as an annotation.
+  const editable = canEdit && isTranscriptEditable(entry);
+  const [editing, setEditing] = useState(false);
+  const [editLines, setEditLines] = useState<EditableLine[] | null>(null);
+  const [editTimed, setEditTimed] = useState(false);
+  const [linesLoading, setLinesLoading] = useState(false);
+  const [linesError, setLinesError] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [saving, setSaving] = useState<Record<number, boolean>>({});
+  const [lineErrors, setLineErrors] = useState<Record<number, string>>({});
+  const [focusedLine, setFocusedLine] = useState<number | null>(null);
+  const editLineRefs = useRef<Array<HTMLDivElement | null>>([]);
+  // Escape undoes a draft; the blur that follows must not save it.
+  const discardOnBlurRef = useRef(false);
+
+  const isEditing = editing && editable;
+  const timedEditLines = useMemo(
+    () => (editTimed && editLines ? editLines.map((line) => ({ start: line.start ?? 0 })) : []),
+    [editLines, editTimed],
+  );
+
   const activeLineIndex = useMemo(
-    () => findActiveLineIndex(lines, currentTime),
-    [lines, currentTime],
+    () => findActiveLineIndex(isEditing ? timedEditLines : lines, currentTime),
+    [isEditing, timedEditLines, lines, currentTime],
   );
 
   // Load the audio blob when the modal opens. Skip the request entirely if the
@@ -162,6 +226,10 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     setAudioError(null);
     setCurrentTime(0);
     setAutoScroll(true);
+    setEditing(startEditing);
+    setEditLines(null);
+    setDrafts({});
+    setLineErrors({});
 
     if (!entry.has_audio) {
       setIsLoadingAudio(false);
@@ -194,7 +262,29 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
+    // startEditing only matters when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, entry.id, entry.has_audio]);
+
+  const loadEditLines = useCallback(async (): Promise<EditableLine[] | null> => {
+    setLinesLoading(true);
+    setLinesError(null);
+    try {
+      const result = await entryApi.getTranscriptLines(entry.id);
+      setEditLines(result.lines);
+      setEditTimed(result.timed);
+      return result.lines;
+    } catch (err) {
+      setLinesError(errorFrom(err, 'Could not load the transcript for editing.'));
+      return null;
+    } finally {
+      setLinesLoading(false);
+    }
+  }, [entry.id]);
+
+  useEffect(() => {
+    if (isOpen && isEditing && editLines === null) void loadEditLines();
+  }, [isOpen, isEditing, editLines, loadEditLines]);
 
   // Reset line refs when the line set changes so we don't keep stale entries.
   useEffect(() => {
@@ -202,15 +292,17 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
   }, [lines.length]);
 
   // Auto-scroll the active line into view when it changes — but only when the
-  // user hasn't taken over scrolling (autoScroll === true).
+  // user hasn't taken over scrolling (autoScroll === true), and never away
+  // from a line being typed in.
   useEffect(() => {
     if (!autoScroll) return;
     if (activeLineIndex < 0) return;
-    const el = lineRefs.current[activeLineIndex];
+    if (isEditing && focusedLine !== null) return;
+    const el = (isEditing ? editLineRefs : lineRefs).current[activeLineIndex];
     if (!el) return;
     programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [activeLineIndex, autoScroll]);
+  }, [activeLineIndex, autoScroll, isEditing, focusedLine]);
 
   const handleTranscriptScroll = useCallback(() => {
     if (!autoScroll) return;
@@ -244,7 +336,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       const next = !prev;
       if (next && activeLineIndex >= 0) {
         // Re-enabling: snap immediately to the active line.
-        const el = lineRefs.current[activeLineIndex];
+        const el = (isEditing ? editLineRefs : lineRefs).current[activeLineIndex];
         if (el) {
           programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -252,7 +344,94 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       }
       return next;
     });
-  }, [activeLineIndex]);
+  }, [activeLineIndex, isEditing]);
+
+  const clearDraft = (index: number) =>
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[index];
+      return next;
+    });
+
+  const setLineError = (index: number, message: string | null) =>
+    setLineErrors((prev) => {
+      const next = { ...prev };
+      if (message) next[index] = message;
+      else delete next[index];
+      return next;
+    });
+
+  const saveLine = async (line: EditableLine, text: string) => {
+    if (text === line.text) {
+      clearDraft(line.index);
+      setLineError(line.index, null);
+      return;
+    }
+    setSaving((prev) => ({ ...prev, [line.index]: true }));
+    setLineError(line.index, null);
+    try {
+      const updated = await entryApi.editTranscriptLine(entry.id, line.index, text, line.text);
+      setEditLines((prev) =>
+        prev ? prev.map((current) => (current.index === updated.index ? updated : current)) : prev,
+      );
+      clearDraft(line.index);
+      onTranscriptChanged?.(entry.id);
+    } catch (err) {
+      if (axios.isAxiosError(err) && err.response?.status === 409) {
+        // Someone saved this line first: show their text, keep ours to retry.
+        const fresh = await loadEditLines();
+        const current = fresh?.find((candidate) => candidate.index === line.index);
+        setLineError(
+          line.index,
+          current && current.text !== line.text
+            ? conflictMessage(current.text)
+            : errorFrom(err, 'This line could not be saved.'),
+        );
+      } else {
+        setLineError(line.index, errorFrom(err, 'This line could not be saved.'));
+      }
+    } finally {
+      setSaving((prev) => {
+        const next = { ...prev };
+        delete next[line.index];
+        return next;
+      });
+    }
+  };
+
+  const handleLineKeyDown = (
+    event: React.KeyboardEvent<HTMLTextAreaElement>,
+    line: EditableLine,
+  ) => {
+    if (event.key === 'Escape') {
+      // Keeps the dialog open: Escape undoes the draft, a second one closes.
+      event.preventDefault();
+      event.stopPropagation();
+      discardOnBlurRef.current = true;
+      clearDraft(line.index);
+      setLineError(line.index, null);
+      event.currentTarget.blur();
+      return;
+    }
+    // Timed lines are single lines, so Enter saves; plain text keeps its line
+    // breaks and saves with Ctrl/Cmd+Enter.
+    const save = editTimed
+      ? event.key === 'Enter' && !event.shiftKey
+      : event.key === 'Enter' && (event.ctrlKey || event.metaKey);
+    if (save) {
+      event.preventDefault();
+      event.currentTarget.blur();
+    }
+  };
+
+  const handleLineBlur = (event: React.FocusEvent<HTMLTextAreaElement>, line: EditableLine) => {
+    setFocusedLine(null);
+    if (discardOnBlurRef.current) {
+      discardOnBlurRef.current = false;
+      return;
+    }
+    void saveLine(line, event.currentTarget.value);
+  };
 
   const transcriptStats = (() => {
     if (entry.transcript_words && entry.transcript_words.length > 0) {
@@ -294,7 +473,15 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                 <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
                   <div className="min-w-0">
                     <Dialog.Title className="text-lg font-semibold text-gray-900">
-                      Audio player
+                      {entry.has_audio ? 'Audio player' : 'Transcript'}
+                      {entry.transcript_edited && (
+                        <span
+                          className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 align-middle text-xs font-medium text-amber-700"
+                          title="The transcript has manual corrections"
+                        >
+                          Edited
+                        </span>
+                      )}
                     </Dialog.Title>
                     <p className="mt-0.5 truncate text-sm text-gray-500" title={entry.title}>
                       {entry.title}
@@ -307,7 +494,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                     type="button"
                     onClick={onClose}
                     className="ml-3 rounded-md p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-                    aria-label="Close audio player"
+                    aria-label={entry.has_audio ? 'Close audio player' : 'Close transcript'}
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -315,10 +502,12 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
 
                 <div className="flex flex-col gap-3 border-b border-gray-200 bg-gray-50 px-5 py-3">
                   {!entry.has_audio ? (
-                    <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-                      <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
-                      <span>Audio is not available for this entry yet.</span>
-                    </div>
+                    isEditing ? null : (
+                      <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                        <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                        <span>Audio is not available for this entry yet.</span>
+                      </div>
+                    )
                   ) : audioError ? (
                     <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                       <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -341,36 +530,199 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                     />
                   )}
 
-                  {hasLines && (
-                    <div className="flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={handleToggleAutoScroll}
-                        className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
-                          autoScroll
-                            ? 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100'
-                            : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
-                        }`}
-                        aria-pressed={autoScroll}
-                        title={
-                          autoScroll
-                            ? 'Auto-scroll is following audio. It turns off when you scroll manually.'
-                            : 'Auto-scroll is paused. Click to follow audio again.'
-                        }
-                      >
-                        {autoScroll ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
-                        Auto-scroll: {autoScroll ? 'on' : 'off'}
-                      </button>
+                  {(hasLines || editable) && (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      {(isEditing ? editTimed : hasLines) && (
+                        <button
+                          type="button"
+                          onClick={handleToggleAutoScroll}
+                          className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
+                            autoScroll
+                              ? 'border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100'
+                              : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
+                          }`}
+                          aria-pressed={autoScroll}
+                          title={
+                            autoScroll
+                              ? 'Auto-scroll is following audio. It turns off when you scroll manually.'
+                              : 'Auto-scroll is paused. Click to follow audio again.'
+                          }
+                        >
+                          {autoScroll ? (
+                            <Lock className="h-4 w-4" />
+                          ) : (
+                            <Unlock className="h-4 w-4" />
+                          )}
+                          Auto-scroll: {autoScroll ? 'on' : 'off'}
+                        </button>
+                      )}
                       <span className="text-xs text-gray-500">
-                        Click [time] to jump
-                        {lines[0]?.kind === 'word' && ' • hover a word for exact range'}
+                        {isEditing
+                          ? editTimed
+                            ? 'Click [time] to jump • Enter saves a line, Esc undoes it'
+                            : 'Leaving a line or Ctrl+Enter saves it, Esc undoes it'
+                          : hasLines && (
+                              <>
+                                Click [time] to jump
+                                {lines[0]?.kind === 'word' && ' • hover a word for exact range'}
+                              </>
+                            )}
                       </span>
+                      {editable && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            // Editing again loads the lines afresh, with others' edits.
+                            if (isEditing) {
+                              setEditLines(null);
+                              setDrafts({});
+                              setLineErrors({});
+                            }
+                            setEditing(!isEditing);
+                          }}
+                          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+                          aria-pressed={isEditing}
+                        >
+                          {isEditing ? (
+                            <Check className="h-4 w-4" />
+                          ) : (
+                            <PenLine className="h-4 w-4" />
+                          )}
+                          {isEditing ? 'Done editing' : 'Edit transcript'}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
 
                 <div onScroll={handleTranscriptScroll} className="flex-1 overflow-y-auto px-5 py-4">
-                  {hasLines ? (
+                  {isEditing ? (
+                    linesError ? (
+                      <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                        <AlertCircle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+                        <span className="flex-1">{linesError}</span>
+                        <button
+                          type="button"
+                          onClick={() => void loadEditLines()}
+                          className="font-medium underline"
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    ) : !editLines ? (
+                      <div className="flex items-center gap-2 text-sm text-gray-500">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Loading transcript…
+                      </div>
+                    ) : (
+                      <div className="space-y-1 text-sm leading-relaxed text-gray-800">
+                        {linesLoading && (
+                          <div className="flex items-center gap-2 text-xs text-gray-500">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Reloading…
+                          </div>
+                        )}
+                        {editLines.map((line, position) => {
+                          const isActive = editTimed && position === activeLineIndex;
+                          const isSaving = !!saving[line.index];
+                          const error = lineErrors[line.index];
+                          const editedTitle = [
+                            `Original: ${line.original_text || '(empty)'}`,
+                            line.edited_by && `Edited by ${line.edited_by}`,
+                            line.edited_at && new Date(line.edited_at).toLocaleString(),
+                          ]
+                            .filter(Boolean)
+                            .join('\n');
+                          return (
+                            <div
+                              key={line.index}
+                              ref={(el) => {
+                                editLineRefs.current[position] = el;
+                              }}
+                              className={`flex gap-3 rounded-md px-2 py-1 transition-colors ${
+                                isActive ? 'bg-primary-50 ring-1 ring-primary-200' : ''
+                              }`}
+                            >
+                              {editTimed && line.start !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSeekTo(line.start ?? 0)}
+                                  disabled={!audioUrl}
+                                  className="select-none whitespace-nowrap pt-1 font-mono text-xs font-semibold text-primary-600 tabular-nums hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50"
+                                  title={`Jump to ${formatTimestamp(line.start)}`}
+                                  aria-label={`Jump to ${formatTimestamp(line.start)}`}
+                                >
+                                  [{formatTimestamp(line.start)}]
+                                </button>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <LineField
+                                  value={drafts[line.index] ?? line.text}
+                                  onChange={(event) => {
+                                    const value = event.currentTarget.value;
+                                    setDrafts((prev) => ({ ...prev, [line.index]: value }));
+                                  }}
+                                  onFocus={() => setFocusedLine(line.index)}
+                                  onBlur={(event) => handleLineBlur(event, line)}
+                                  onKeyDown={(event) => handleLineKeyDown(event, line)}
+                                  readOnly={isSaving}
+                                  placeholder="(removed)"
+                                  aria-label={
+                                    editTimed && line.start !== null
+                                      ? `Transcript line at ${formatTimestamp(line.start)}`
+                                      : `Transcript line ${position + 1}`
+                                  }
+                                  aria-invalid={!!error}
+                                  className={`block w-full resize-none overflow-hidden rounded border bg-transparent px-1.5 py-0.5 leading-relaxed text-gray-800 transition-colors hover:border-gray-200 focus:border-primary-300 focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary-200 ${
+                                    error ? 'border-red-300' : 'border-transparent'
+                                  }`}
+                                />
+                                {error && (
+                                  <p className="mt-1 px-1.5 text-xs text-red-600" role="alert">
+                                    {error}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex w-16 flex-shrink-0 items-start justify-end gap-1 pt-1">
+                                {isSaving ? (
+                                  <Loader2
+                                    className="h-4 w-4 animate-spin text-gray-400"
+                                    aria-label="Saving"
+                                  />
+                                ) : (
+                                  line.edited && (
+                                    <>
+                                      <span
+                                        className="rounded-full border border-amber-200 bg-amber-50 px-1.5 text-[11px] font-medium leading-4 text-amber-700"
+                                        title={editedTitle}
+                                      >
+                                        Edited
+                                      </span>
+                                      <button
+                                        type="button"
+                                        // Keep the focus where it is: a blur
+                                        // would save the field's draft first.
+                                        onMouseDown={(event) => event.preventDefault()}
+                                        onClick={() => {
+                                          clearDraft(line.index);
+                                          void saveLine(line, line.original_text);
+                                        }}
+                                        className="rounded p-0.5 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"
+                                        title={`Revert to: ${line.original_text || '(empty)'}`}
+                                        aria-label="Revert line to the original text"
+                                      >
+                                        <Undo2 className="h-3.5 w-3.5" />
+                                      </button>
+                                    </>
+                                  )
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )
+                  ) : hasLines ? (
                     <div className="space-y-1 text-sm leading-relaxed text-gray-800">
                       {lines.map((line, index) => {
                         const isActive = index === activeLineIndex;

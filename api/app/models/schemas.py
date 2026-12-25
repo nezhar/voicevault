@@ -172,6 +172,8 @@ class EntryResponse(BaseModel):
     # Internal storage path — pulled from the ORM so we can derive has_audio,
     # but excluded from API output.
     file_path: str | None = Field(default=None, exclude=True, repr=False)
+    # Set once a line was edited by hand; only its presence is exposed.
+    original_transcript: str | None = Field(default=None, exclude=True, repr=False)
     status: EntryStatus
     archived: bool = False
     project_id: UUID | None = None
@@ -196,6 +198,12 @@ class EntryResponse(BaseModel):
         """True when the entry has a stored audio file ready to stream."""
         return bool(self.file_path)
 
+    @computed_field
+    @property
+    def transcript_edited(self) -> bool:
+        """True when transcript, segments and words carry manual edits."""
+        return self.original_transcript is not None
+
     @field_validator("transcript_words", mode="before")
     @classmethod
     def _parse_transcript_words(cls, value: Any) -> Any:
@@ -205,6 +213,50 @@ class EntryResponse(BaseModel):
     @classmethod
     def _parse_transcript_segments(cls, value: Any) -> Any:
         return _parse_json_list(value)
+
+
+class TranscriptLineResponse(BaseModel):
+    """One editable line: an ASR segment, a group of words or part of a paragraph."""
+
+    index: int
+    start: float | None = None
+    end: float | None = None
+    speaker: str | None = None
+    text: str
+    original_text: str
+    edited: bool
+    edited_at: UTCDatetime | None = None
+    edited_by: str | None = None
+
+
+class TranscriptLinesResponse(BaseModel):
+    # False for transcripts without timestamps (pasted text): lines have no times.
+    timed: bool
+    edited: bool
+    lines: list[TranscriptLineResponse]
+
+
+class TranscriptLineUpdate(BaseModel):
+    text: str = Field(..., max_length=10000)
+    # The text the editor started from; a different current text is a 409.
+    expected_text: str | None = Field(default=None, max_length=10000)
+
+
+class TranscriptAnnotationResponse(BaseModel):
+    id: UUID
+    line_index: int
+    start: float | None = None
+    end: float | None = None
+    original_text: str
+    previous_text: str
+    text: str
+    # False once the entry was retranscribed: kept, but no longer applied.
+    active: bool
+    created_at: UTCDatetime
+    author: EntryOwner | None = None
+
+    class Config:
+        from_attributes = True
 
 
 class EntryStatusUpdate(BaseModel):

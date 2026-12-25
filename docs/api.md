@@ -250,7 +250,11 @@ Returns all entries, newest first.
 
 Returns a single entry including transcript and summary if available.
 
-**Response fields:** `id`, `title`, `source_type`, `source_url`, `filename`, `status`, `archived`, `transcript`, `summary`, `error_message`, `created_at`, `updated_at`.
+**Response fields:** `id`, `title`, `source_type`, `source_url`, `filename`, `status`, `archived`, `transcript`, `transcript_edited`, `summary`, `error_message`, `created_at`, `updated_at`.
+
+`transcript`, `transcript_words` and `transcript_segments` always hold the final
+version, with every [manual edit](#edit-the-transcript) applied;
+`transcript_edited` is `true` while at least one line differs from the ASR output.
 
 ---
 
@@ -278,6 +282,66 @@ curl -OJ -H "Authorization: Bearer $TOKEN" \
 
 ---
 
+### Edit the transcript
+A transcript is edited one line at a time, and every change is stored as an
+annotation next to the ASR output, which is kept unchanged. The final version
+(ASR output with the current edits) is what the entry returns and what chat,
+summaries, subtitles, search and MCP use. The dashboard's player has the editor:
+"Edit transcript" in the player, or the pen on an entry card.
+
+Lines come from the ASR output: one per segment; without segments, words grouped
+like the player groups them; without timestamps (a pasted transcript), a
+paragraph cut at sentence ends into lines of about 300 characters, with
+`start`/`end` `null`. An edited timed line keeps its timecodes; its words get
+timestamps spread across the line, so the player and subtitles keep following
+the audio.
+
+`GET /api/entries/{id}/transcript/lines` (view access, `entries.view`)
+
+```json
+{
+  "timed": true,
+  "edited": true,
+  "lines": [
+    {
+      "index": 1,
+      "start": 4.2,
+      "end": 7.9,
+      "speaker": null,
+      "text": "We meet at one.",
+      "original_text": "We meet at noon.",
+      "edited": true,
+      "edited_at": "2026-12-25T10:00:00Z",
+      "edited_by": "Alice"
+    }
+  ]
+}
+```
+
+`PUT /api/entries/{id}/transcript/lines/{index}` (editor access, `entries.edit`)
+
+```json
+{ "text": "We meet at one.", "expected_text": "We meet at noon." }
+```
+
+Returns the line as listed above. Whitespace in a timed line collapses to single
+spaces; plain lines keep their line breaks. An empty text removes the line's
+words. Sending the `original_text` reverts the line; once no line differs, the
+ASR output is restored exactly. A text equal to the current one records nothing.
+
+- `expected_text` (optional): the text the change was made against. `409` when the
+  line has changed since, so a second editor does not overwrite the first unseen.
+- `409` while the entry is not `READY` or `COMPLETE`; `404` for an unknown line.
+
+`GET /api/entries/{id}/annotations` (view access, `entries.view`) lists every
+edit, newest first: `id`, `line_index`, `start`, `end`, `original_text` (ASR),
+`previous_text`, `text`, `active`, `created_at` and `author`. Nothing is ever
+rewritten. Regenerating the transcript, or setting the status back to `NEW` or
+`IN_PROGRESS`, replaces the ASR output: its edits are no longer applied and stay
+listed with `active: false`, as a record of the corrections made.
+
+---
+
 ### Update status
 `PUT /api/entries/{id}/status`
 
@@ -286,7 +350,9 @@ curl -OJ -H "Authorization: Bearer $TOKEN" \
 { "status": "COMPLETE" }
 ```
 
-Valid statuses: `NEW`, `IN_PROGRESS`, `READY`, `COMPLETE`, `ERROR`.
+Valid statuses: `NEW`, `IN_PROGRESS`, `READY`, `COMPLETE`, `ERROR`. `NEW` and
+`IN_PROGRESS` queue the entry for processing again, so its
+[transcript edits](#edit-the-transcript) are no longer applied.
 
 ---
 

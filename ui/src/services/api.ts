@@ -36,6 +36,8 @@ import {
   PersonalAccessTokenUpdate,
   PATUser,
   SubtitleFormat,
+  TranscriptLine,
+  TranscriptLines,
   Capability,
   CapabilityInfo,
   OAuthRequestInfo,
@@ -287,6 +289,27 @@ export const entryApi = {
       return response.json();
     }
     return readChatStream(response, onProgress);
+  },
+
+  // The transcript as editable lines.
+  getTranscriptLines: async (id: string): Promise<TranscriptLines> => {
+    const response = await api.get(`/entries/${id}/transcript/lines`);
+    return response.data;
+  },
+
+  // Replace one line's text. With `expectedText` the server refuses (409) a
+  // line that someone else changed since it was loaded.
+  editTranscriptLine: async (
+    id: string,
+    index: number,
+    text: string,
+    expectedText?: string,
+  ): Promise<TranscriptLine> => {
+    const response = await api.put(`/entries/${id}/transcript/lines/${index}`, {
+      text,
+      expected_text: expectedText,
+    });
+    return response.data;
   },
 
   // Generate summary

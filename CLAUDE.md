@@ -411,6 +411,20 @@ The system uses dynamic provider initialization:
   summarises them and clears the flag. The summary is written only `WHERE transcript` still equals the one
   summarised. No retry; `POST /summary` always regenerates (no cache)
 
+### Transcript Editing
+- Lines (`app/services/transcript_lines.py`) always come from the ASR output: segments, else
+  words grouped like the player, else plain text cut at sentences (~300 chars, no timecodes),
+  so a line's index never changes while the transcript exists
+- `app/services/transcript_edit_service.py`: an edit appends a `TranscriptAnnotation` row (never
+  rewritten; revert = edit back to the ASR text). The first edit copies the ASR output to
+  `entries.original_transcript*`; `transcript`, `transcript_segments` and `transcript_words` then hold
+  the final version (edited words timed across their line), so chat, summaries, SRT, search and MCP
+  need no changes. Reverting the last edit restores the ASR columns exactly
+- `requeue_for_transcription` and a status change to `NEW`/`IN_PROGRESS` call `forget_edits`:
+  annotations stay, `active=false`, as memory of past corrections
+- UI: edit mode of `TranscriptTimestampModal` (save on blur/Enter, Ctrl+Enter for plain text,
+  Esc undoes, 409 shows the other version); App re-fetches the entry after each save
+
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):
 - **Development**: MinIO running in Docker (compose.yml)
@@ -441,6 +455,7 @@ and content access" above.
 - `GET /api/entries/` - List entries with pagination (`?skip=0&limit=50`)
 - `GET /api/entries/{id}` - Get entry details including transcript
 - `GET /api/entries/{id}/subtitles?format=srt` - Download transcript as an `.srt` file built from ASR timestamps (`app/services/subtitle_service.py`); 404 when the entry has no timestamps
+- `GET /api/entries/{id}/transcript/lines` - Editable lines; `PUT .../transcript/lines/{index}` (`text`, optional `expected_text` → 409 when stale) edits one; `GET /api/entries/{id}/annotations` - every edit, newest first
 - `DELETE /api/entries/{id}` - Delete entry and S3 files
 - `PUT /api/entries/{id}/status` - Update entry status
 

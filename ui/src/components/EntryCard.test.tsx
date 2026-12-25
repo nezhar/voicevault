@@ -37,6 +37,7 @@ const renderCard = (props: {
   projects?: Project[];
   currentUserId?: string;
   onMoveEntry?: (entry: Entry) => void;
+  onEditTranscript?: (entry: Entry) => void;
 }) =>
   render(
     <EntryCard
@@ -48,6 +49,7 @@ const renderCard = (props: {
       onToggleArchive={vi.fn()}
       onEditMetadata={vi.fn()}
       onViewTimestamps={vi.fn()}
+      onEditTranscript={props.onEditTranscript ?? vi.fn()}
       onMoveEntry={props.onMoveEntry ?? vi.fn()}
     />,
   );
@@ -109,5 +111,37 @@ describe('move to project', () => {
 
     fireEvent.click(screen.getByLabelText('Move to project'));
     expect(onMoveEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
+  });
+});
+
+describe('transcript editing', () => {
+  it('opens the editor for entries the user may edit', () => {
+    const onEditTranscript = vi.fn();
+    renderCard({ onEditTranscript });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit transcript' }));
+    expect(onEditTranscript).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
+  });
+
+  it('offers no editor to viewers or before the transcript is ready', () => {
+    const shared = makeEntry({
+      project_id: 'p1',
+      owner: { id: 'other-user', display_name: 'Someone Else' },
+    });
+    const { unmount } = renderCard({ entry: shared, projects: [baseProject] });
+    expect(screen.queryByRole('button', { name: 'Edit transcript' })).not.toBeInTheDocument();
+    unmount();
+
+    renderCard({ entry: makeEntry({ status: 'IN_PROGRESS', transcript: undefined }) });
+    expect(screen.queryByRole('button', { name: 'Edit transcript' })).not.toBeInTheDocument();
+  });
+
+  it('marks an edited transcript', () => {
+    const { unmount } = renderCard({});
+    expect(screen.queryByText('Edited')).not.toBeInTheDocument();
+    unmount();
+
+    renderCard({ entry: makeEntry({ transcript_edited: true }) });
+    expect(screen.getByText('Edited')).toBeInTheDocument();
   });
 });

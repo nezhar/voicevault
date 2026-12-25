@@ -58,6 +58,12 @@ class Entry(Base):
     transcript = Column(Text, nullable=True)
     transcript_words = Column(Text, nullable=True)
     transcript_segments = Column(Text, nullable=True)
+    # The ASR output, kept once a transcript line is edited by hand: the three
+    # columns above then hold the edited, final version that everything reads
+    # (chat, summary, subtitles, MCP, search). NULL while nothing was edited.
+    original_transcript = Column(Text, nullable=True)
+    original_transcript_words = Column(Text, nullable=True)
+    original_transcript_segments = Column(Text, nullable=True)
     summary = Column(Text, nullable=True)
     # Set at creation while SUMMARY_ON_READY is on; app/services/summary_on_ready.py
     # summarises the entry once it is READY and clears it.

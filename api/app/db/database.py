@@ -14,6 +14,11 @@ _CALLBACK_COLUMNS = {
     "callback_url": "VARCHAR(2048)",
     "callback_secret": "VARCHAR(255)",
 }
+_ORIGINAL_TRANSCRIPT_COLUMNS = (
+    "original_transcript",
+    "original_transcript_words",
+    "original_transcript_segments",
+)
 
 
 def ensure_entry_schema() -> None:
@@ -89,6 +94,10 @@ def ensure_entry_schema() -> None:
                 "DEFAULT false",
             ),
         )
+
+    for column in _ORIGINAL_TRANSCRIPT_COLUMNS:
+        if column not in columns:
+            statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} TEXT"))
 
     if "upload_sessions" in inspector.get_table_names():
         session_columns = {

@@ -26,6 +26,10 @@ from app.models.schemas import (
     ChatResponse,
     SummaryResponse,
     SubtitleFormat,
+    TranscriptAnnotationResponse,
+    TranscriptLineResponse,
+    TranscriptLinesResponse,
+    TranscriptLineUpdate,
     _normalize_language,
 )
 from app.services.entry_service import EntryService
@@ -33,6 +37,8 @@ from app.services.s3_service import S3Service
 from app.services.chat_service import ChatService
 from app.services.system_prompt_service import SystemPromptService
 from app.services.entry_metrics import parse_json_list
+from app.services import transcript_edit_service
+from app.services.transcript_edit_service import TranscriptEditError
 from app.services.subtitle_service import (
     SRT_ENCODING,
     SRT_MEDIA_TYPE,
@@ -401,6 +407,84 @@ async def update_entry_metadata(
             raise HTTPException(status_code=404, detail="Entry not found")
 
     return EntryResponse.from_orm(entry)
+
+
+@router.get("/{entry_id}/transcript/lines", response_model=TranscriptLinesResponse)
+async def get_transcript_lines(
+    entry_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """The transcript as editable lines, each with its ASR text and current text."""
+
+    entry = _entry_for(
+        request,
+        db,
+        current_user,
+        entry_id,
+        AccessLevel.VIEW,
+        Capability.ENTRIES_VIEW,
+    )
+    return transcript_edit_service.transcript_lines(db, entry)
+
+
+@router.put(
+    "/{entry_id}/transcript/lines/{line_index}",
+    response_model=TranscriptLineResponse,
+)
+async def edit_transcript_line(
+    entry_id: UUID,
+    line_index: int,
+    line_update: TranscriptLineUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Replace one line's text; the change is stored as an annotation."""
+
+    _entry_for(
+        request,
+        db,
+        current_user,
+        entry_id,
+        AccessLevel.EDIT,
+        Capability.ENTRIES_EDIT,
+    )
+    try:
+        return transcript_edit_service.edit_line(
+            db,
+            entry_id,
+            line_index,
+            line_update.text,
+            current_user,
+            expected_text=line_update.expected_text,
+        )
+    except TranscriptEditError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+
+
+@router.get(
+    "/{entry_id}/annotations",
+    response_model=list[TranscriptAnnotationResponse],
+)
+async def list_transcript_annotations(
+    entry_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Every manual edit of the transcript, newest first, deactivated ones included."""
+
+    entry = _entry_for(
+        request,
+        db,
+        current_user,
+        entry_id,
+        AccessLevel.VIEW,
+        Capability.ENTRIES_VIEW,
+    )
+    return transcript_edit_service.annotation_history(db, entry)
 
 
 @router.put("/{entry_id}/archive", response_model=EntryResponse)

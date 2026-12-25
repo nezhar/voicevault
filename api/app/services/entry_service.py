@@ -8,6 +8,7 @@ from app.models.entry import Entry, EntryStatus, SourceType
 from app.models.user import User
 from app.services.authz import visible_entries_filter
 from app.services.entry_metrics import count_words
+from app.services.transcript_edit_service import forget_edits
 
 
 class EntryService:
@@ -187,6 +188,10 @@ class EntryService:
             return None
 
         entry.status = status
+        if status in (EntryStatus.NEW, EntryStatus.IN_PROGRESS):
+            # Back in a worker's queue: the transcript it produces replaces the
+            # edited one, so the edits must not be applied to it.
+            forget_edits(self.db, entry)
         self.db.commit()
         self.db.refresh(entry)
 
@@ -219,6 +224,8 @@ class EntryService:
         entry.transcript = None
         entry.transcript_words = None
         entry.transcript_segments = None
+        # Manual edits belong to the transcript being replaced.
+        forget_edits(self.db, entry)
         entry.summary = None
         # Metrics describe the discarded transcript; leaving them non-NULL would
         # keep reporting words/duration for a transcript that no longer exists

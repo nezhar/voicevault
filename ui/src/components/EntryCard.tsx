@@ -13,8 +13,9 @@ import {
   PlayCircle,
   FolderOpen,
   FolderInput,
+  PenLine,
 } from 'lucide-react';
-import { Entry, EntryStatus, Project, entryPermissions } from '../types';
+import { Entry, EntryStatus, Project, entryPermissions, isTranscriptEditable } from '../types';
 import { useCan } from '../hooks/useCan';
 
 interface EntryCardProps {
@@ -26,6 +27,7 @@ interface EntryCardProps {
   onToggleArchive: (entry: Entry, archived: boolean) => Promise<void>;
   onEditMetadata: (entry: Entry) => void;
   onViewTimestamps: (entry: Entry) => void;
+  onEditTranscript?: (entry: Entry) => void;
   onMoveEntry: (entry: Entry) => void;
 }
 
@@ -83,6 +85,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
   onToggleArchive,
   onEditMetadata,
   onViewTimestamps,
+  onEditTranscript,
   onMoveEntry,
 }) => {
   const [isDeleting, setIsDeleting] = useState(false);
@@ -202,6 +205,15 @@ export const EntryCard: React.FC<EntryCardProps> = ({
               <span className="max-w-[8rem] truncate">{project.name}</span>
             </span>
           )}
+          {entry.transcript_edited && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700"
+              title="The transcript has manual corrections"
+            >
+              <PenLine className="h-3 w-3" />
+              Edited
+            </span>
+          )}
         </div>
 
         {/* Content preview */}
@@ -262,6 +274,21 @@ export const EntryCard: React.FC<EntryCardProps> = ({
             aria-label="Play audio"
           >
             <PlayCircle className="h-4 w-4" />
+          </button>
+        )}
+
+        {onEditTranscript && perms.canEdit && isTranscriptEditable(entry) && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditTranscript(entry);
+            }}
+            className={`${railButton} text-gray-400 hover:text-primary-600`}
+            title="Edit transcript"
+            aria-label="Edit transcript"
+            aria-haspopup="dialog"
+          >
+            <PenLine className="h-4 w-4" />
           </button>
         )}
 
