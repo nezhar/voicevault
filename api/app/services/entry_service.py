@@ -227,6 +227,8 @@ class EntryService:
         entry.word_count = None
         entry.error_message = None
         entry.status = EntryStatus.IN_PROGRESS
+        # The new transcript gets its automatic summary like a new entry would.
+        entry.summary_pending = settings.summary_on_ready
         self.db.commit()
         self.db.refresh(entry)
 

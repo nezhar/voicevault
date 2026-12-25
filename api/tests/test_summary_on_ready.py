@@ -114,6 +114,36 @@ class SummaryOnReadyTests(IsolatedAsyncioTestCase):
                 self.assertEqual(entry.summary, f"Summary of {entry.id}")
                 self.assertFalse(entry.summary_pending)
 
+    async def test_a_summary_of_a_replaced_transcript_is_dropped(self):
+        entry_id = self.create(transcript="Old talk.")
+
+        async def retranscribed_meanwhile(entry, prompt_body):
+            with patch.object(settings, "summary_on_ready", True), self.session() as db:
+                EntryService(db).requeue_for_transcription(entry_id)
+            return "Summary of the old talk."
+
+        self.chat.return_value.generate_summary.side_effect = retranscribed_meanwhile
+        self.assertEqual(await self.drain(), 1)
+        self.assertEqual(self.stored(entry_id), (None, True))
+
+        with self.session() as db:
+            entry = db.get(Entry, entry_id)
+            entry.transcript = "New talk."
+            entry.status = EntryStatus.READY
+            db.commit()
+        self.chat.return_value.generate_summary.side_effect = None
+        self.assertEqual(await self.drain(), 1)
+        (entry,), _ = self.chat.return_value.generate_summary.call_args
+        self.assertEqual(entry.transcript, "New talk.")
+        self.assertEqual(self.stored(entry_id), ("Summary.", False))
+
+    async def test_retranscribing_follows_the_current_setting(self):
+        entry_id = self.create(on=False)
+        for on in (True, False):
+            with patch.object(settings, "summary_on_ready", on), self.session() as db:
+                EntryService(db).requeue_for_transcription(entry_id)
+            self.assertEqual(self.stored(entry_id), (None, on))
+
     async def test_loop_survives_errors_and_keeps_polling(self):
         calls = 0
 

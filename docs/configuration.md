@@ -444,7 +444,8 @@ works section by section (map-reduce):
    what in the section bears on the question. A follow-up such as "when is that
    due?" is first rewritten into a standalone question, so each section knows what
    "that" means. For a summary, the model takes notes on every section.
-2. The notes are merged until they fit the chunk size again.
+2. The notes are merged until they fit the chunk size again. Each merge request
+   stays within the chunk size too, unless two neighbouring notes alone exceed it.
 3. The answer or summary is written from the notes with your
    [system prompt](api.md#system-prompts), the notes taking the place of
    `{transcript}`.
@@ -470,11 +471,13 @@ the answer, and takes correspondingly longer. MCP tool calls still give up after
 180 s, so an MCP client chatting about a very long transcript may need a larger
 chunk size or a faster model.
 
-With `SUMMARY_ON_READY=true` the API flags each entry created from then on. Once
-the entry is `READY`, a background task in the API writes its summary with the
-stored summary prompt and saves it to the entry. Entries that existed before are
-left alone. A failed summary is not retried; `POST /api/entries/{id}/summary`
-still makes one at any time.
+With `SUMMARY_ON_READY=true` the API flags each entry created or retranscribed from
+then on. Once the entry is `READY`, a background task in the API writes its summary
+with the stored summary prompt and saves it to the entry, unless the transcript
+changed in the meantime: then the summary of the old transcript is dropped and the
+new one is summarised once it is ready. Entries that existed before are left alone.
+A failed summary is not retried; `POST /api/entries/{id}/summary` still makes one at
+any time.
 
 The API refuses to start when `LLM_BASE_URL` or `LLM_MODEL` is missing. It also
 refuses to start when a retired variable from earlier releases (`LLM_PROVIDER`,

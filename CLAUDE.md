@@ -402,12 +402,14 @@ The system uses dynamic provider initialization:
 - Long transcripts (above `CHAT_CHUNK_SIZE` / `SUMMARY_CHUNK_SIZE`): `chunking_service.split_transcript` cuts
   overlapping sections (sentence, else word boundary, always past the overlap's midpoint so it never crawls),
   `map_reduce_service.map_chunks` reads them 4 at a time (one retry; a failure becomes a "could not be analysed"
-  note, all failing raises) and `collapse` merges notes until they fit. Chat first rewrites a follow-up into a
+  note, all failing raises) and `collapse` merges notes until they fit (groups packed within the budget,
+  separators counted; neighbours that never fit together are paired anyway). Chat first rewrites a follow-up into a
   standalone question. The final call uses the stored system prompt with the notes as `{transcript}`
   (`render_prompt_body(..., transcript=notes)`); routes pass the raw prompt body (`get_prompt`), not a rendered one
-- `SUMMARY_ON_READY=true`: `create_entry` sets `entries.summary_pending`; `app/services/summary_on_ready.py`
-  (started in the API lifespan) claims READY entries with a conditional update, summarises them and clears the
-  flag. No retry; `POST /summary` always regenerates (no cache)
+- `SUMMARY_ON_READY=true`: `create_entry` and `requeue_for_transcription` set `entries.summary_pending`;
+  `app/services/summary_on_ready.py` (started in the API lifespan) claims READY entries with a conditional update,
+  summarises them and clears the flag. The summary is written only `WHERE transcript` still equals the one
+  summarised. No retry; `POST /summary` always regenerates (no cache)
 
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):

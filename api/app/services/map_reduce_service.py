@@ -68,7 +68,7 @@ async def collapse(
     """Join notes, merging groups of them until the text fits `budget` tokens.
 
     Every round merges at least two notes into one, so it ends after at most
-    log2(len(notes)) rounds even when the model's merges do not get shorter.
+    len(notes) - 1 rounds even when the model's merges do not get shorter.
     """
 
     limit = asyncio.Semaphore(CONCURRENCY)
@@ -92,21 +92,25 @@ async def collapse(
 
 
 def _groups(notes: list[str], budget: int) -> list[list[str]]:
-    """Pack notes in order into groups that fit the budget, two at least."""
+    """Pack notes in order into groups whose joined text fits the budget.
+
+    A note that fits with neither neighbour stays alone and is kept as it is.
+    Only when no two neighbouring notes fit together are they paired anyway:
+    a request holding both cannot be smaller, and the merge has to progress.
+    """
 
     groups: list[list[str]] = []
     current: list[str] = []
-    size = 0
     for note in notes:
-        tokens = estimate_tokens(note)
-        if len(current) >= 2 and size + tokens > budget:
+        if current and estimate_tokens(SEPARATOR.join([*current, note])) > budget:
             groups.append(current)
-            current, size = [], 0
+            current = []
         current.append(note)
-        size += tokens
-    if current:
-        if len(current) == 1 and groups:
-            groups[-1].append(current[0])
-        else:
-            groups.append(current)
+    groups.append(current)
+    if all(len(group) == 1 for group in groups):
+        logger.warning(
+            "Section notes are too long to merge within the chunk size; "
+            "merging them in pairs anyway",
+        )
+        return [notes[i : i + 2] for i in range(0, len(notes), 2)]
     return groups

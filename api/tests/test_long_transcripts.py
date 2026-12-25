@@ -17,7 +17,7 @@ from app.models.entry import Entry, EntryStatus, SourceType
 from app.services import map_reduce_service
 from app.services.chat_service import ChatService
 from app.services.chunking_service import CHARS_PER_TOKEN, split_transcript
-from app.services.map_reduce_service import collapse, map_chunks
+from app.services.map_reduce_service import SEPARATOR, collapse, map_chunks
 from tests.test_chat_service import BASE_URL, COMPLETION
 from tests.test_uploads import UploadTestCase
 
@@ -146,6 +146,21 @@ class MapReduceTests(IsolatedAsyncioTestCase):
             await collapse(call, ["short", "notes"], lambda t: [], 400),
             "short\n\n---\n\nnotes",
         )
+
+    async def test_collapse_keeps_every_merge_request_within_the_budget(self):
+        requests = []
+
+        async def call(messages):
+            requests.append(messages[0]["content"])
+            return "m" * 400
+
+        notes = ["a" * 1560, "b" * 1560, "c" * 1560]  # 390 tokens each
+        result = await collapse(call, notes, lambda text: [{"content": text}], 800)
+
+        # The third note fits with neither and is kept, not piled onto the pair.
+        self.assertEqual(requests, [notes[0] + SEPARATOR + notes[1]])
+        self.assertLessEqual(len(requests[0]) // CHARS_PER_TOKEN, 800)
+        self.assertEqual(result, "m" * 400 + SEPARATOR + notes[2])
 
     async def test_collapse_ends_even_when_merges_do_not_shrink(self):
         async def call(messages):

@@ -4,7 +4,9 @@ Entries created while the setting is on carry `summary_pending`. This loop,
 started by the API's lifespan, claims one READY entry at a time, writes its
 summary with the stored summary prompt and clears the flag. Claiming is a
 conditional update, so several API replicas never summarise the same entry.
-A failed summary is not retried: POST /api/entries/{id}/summary still works.
+The summary is only stored while the entry still has the transcript it was
+written from: retranscribing flags the entry again instead. A failed summary
+is not retried: POST /api/entries/{id}/summary still works.
 """
 
 import asyncio
@@ -16,7 +18,6 @@ from sqlalchemy import update
 from app.db.database import SessionLocal
 from app.models.entry import Entry, EntryStatus
 from app.services.chat_service import ChatService
-from app.services.entry_service import EntryService
 from app.services.system_prompt_service import SystemPromptService
 
 INTERVAL_SECONDS = 15
@@ -83,10 +84,20 @@ async def summarize_next() -> bool:
 
     db = SessionLocal()
     try:
-        EntryService(db).update_entry_summary(entry.id, summary)
+        stored = db.execute(
+            update(Entry)
+            .where(Entry.id == entry.id, Entry.transcript == entry.transcript)
+            .values(summary=summary),
+        ).rowcount
+        db.commit()
     finally:
         db.close()
-    logger.info(f"Automatic summary stored for entry {entry.id}")
+    if stored:
+        logger.info(f"Automatic summary stored for entry {entry.id}")
+    else:
+        logger.info(
+            f"Automatic summary for entry {entry.id} dropped: its transcript changed",
+        )
     return True
 
 
