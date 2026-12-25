@@ -250,6 +250,13 @@ LLM_MAX_TOKENS=
 LLM_EXTRA_BODY=
 # Optional: seconds to wait for a complete reply, thinking included (default 120)
 LLM_TIMEOUT=
+# Long transcripts: map-reduce above these sizes (estimated tokens, ~4 chars each)
+CHAT_CHUNK_SIZE=8000
+CHAT_CHUNK_OVERLAP=300
+SUMMARY_CHUNK_SIZE=8000
+SUMMARY_CHUNK_OVERLAP=300
+# Summarise new entries once READY (API background task, one LLM call per entry)
+SUMMARY_ON_READY=false
 ```
 
 ### Optional Authentication
@@ -392,6 +399,15 @@ The system uses dynamic provider initialization:
 - Optional `LLM_MAX_TOKENS` overrides the reply limits, `LLM_TIMEOUT` the 120 s reply wait (no retries), and `LLM_EXTRA_BODY` (JSON object) is merged into every request; a reply with no text raises an error naming `finish_reason`
 - `validate_llm_settings()` in `app/core/config.py` fails startup when `LLM_BASE_URL` or `LLM_MODEL` is unset, and also when a retired variable (`LLM_PROVIDER`, `CEREBRAS_API_KEY`, `NEBIUS_API_KEY`, `OLLAMA_*`) is present in the API process's own environment — a shell export or an orchestrator that passes through the whole environment, but not Docker Compose, which only forwards the variables named in the `api` service's `environment:` list
 - Used for interactive chat with transcripts; context window includes full transcript + conversation history
+- Long transcripts (above `CHAT_CHUNK_SIZE` / `SUMMARY_CHUNK_SIZE`): `chunking_service.split_transcript` cuts
+  overlapping sections (sentence, else word boundary, always past the overlap's midpoint so it never crawls),
+  `map_reduce_service.map_chunks` reads them 4 at a time (one retry; a failure becomes a "could not be analysed"
+  note, all failing raises) and `collapse` merges notes until they fit. Chat first rewrites a follow-up into a
+  standalone question. The final call uses the stored system prompt with the notes as `{transcript}`
+  (`render_prompt_body(..., transcript=notes)`); routes pass the raw prompt body (`get_prompt`), not a rendered one
+- `SUMMARY_ON_READY=true`: `create_entry` sets `entries.summary_pending`; `app/services/summary_on_ready.py`
+  (started in the API lifespan) claims READY entries with a conditional update, summarises them and clears the
+  flag. No retry; `POST /summary` always regenerates (no cache)
 
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):
@@ -451,6 +467,9 @@ goes to the checked IP (original Host header and TLS name), bypassing `HTTP(S)_P
 - `POST /api/entries/{id}/chat` - Chat with transcript (JSON: `{"message": "..."}`)
   - Returns AI response using configured LLM provider
   - Maintains conversation context
+  - `Accept: text/event-stream` returns server-sent events instead: `progress` (`map` done/total, `reduce`),
+    then `answer` or `error`, with `: keep-alive` comments every 15 s; the UI uses it (fetch, not axios)
+- `POST /api/entries/{id}/summary` - Generate and store a summary (always regenerated)
 
 ### Projects & Sharing
 - `POST /api/projects/` - Create project (creator becomes owner)

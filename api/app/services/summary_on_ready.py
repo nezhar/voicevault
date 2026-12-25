@@ -1,0 +1,101 @@
+"""SUMMARY_ON_READY: summarise new entries as soon as their transcript is ready.
+
+Entries created while the setting is on carry `summary_pending`. This loop,
+started by the API's lifespan, claims one READY entry at a time, writes its
+summary with the stored summary prompt and clears the flag. Claiming is a
+conditional update, so several API replicas never summarise the same entry.
+A failed summary is not retried: POST /api/entries/{id}/summary still works.
+"""
+
+import asyncio
+from types import SimpleNamespace
+
+from loguru import logger
+from sqlalchemy import update
+
+from app.db.database import SessionLocal
+from app.models.entry import Entry, EntryStatus
+from app.services.chat_service import ChatService
+from app.services.entry_service import EntryService
+from app.services.system_prompt_service import SystemPromptService
+
+INTERVAL_SECONDS = 15
+DONE = (EntryStatus.READY, EntryStatus.COMPLETE)
+
+
+def _claim(db) -> tuple[SimpleNamespace | None, str | None]:
+    """The next pending entry with a transcript, and the summary prompt."""
+
+    # An entry that failed will never be ready.
+    db.execute(
+        update(Entry)
+        .where(Entry.summary_pending.is_(True), Entry.status == EntryStatus.ERROR)
+        .values(summary_pending=False),
+    )
+    db.commit()
+    candidates = (
+        db.query(Entry.id)
+        .filter(Entry.summary_pending.is_(True), Entry.status.in_(DONE))
+        .order_by(Entry.created_at)
+        .limit(10)
+        .all()
+    )
+    for (entry_id,) in candidates:
+        claimed = db.execute(
+            update(Entry)
+            .where(Entry.id == entry_id, Entry.summary_pending.is_(True))
+            .values(summary_pending=False),
+        ).rowcount
+        db.commit()
+        if not claimed:
+            continue  # another replica took it
+        entry = db.get(Entry, entry_id)
+        if entry is None or not entry.transcript:
+            continue
+        snapshot = SimpleNamespace(
+            id=entry.id,
+            title=entry.title,
+            transcript=entry.transcript,
+            speakers=entry.speakers,
+            additional_context=entry.additional_context,
+        )
+        return snapshot, SystemPromptService(db).get_prompt("summary")
+    return None, None
+
+
+async def summarize_next() -> bool:
+    """Summarise one pending entry; False when none is waiting."""
+
+    db = SessionLocal()
+    try:
+        entry, prompt_body = _claim(db)
+    finally:
+        db.close()
+    if entry is None:
+        return False
+
+    # No database session is held open while the LLM works.
+    try:
+        summary = await ChatService().generate_summary(entry, prompt_body=prompt_body)
+    except Exception as e:
+        logger.warning(f"Automatic summary for entry {entry.id} failed: {e}")
+        return True
+
+    db = SessionLocal()
+    try:
+        EntryService(db).update_entry_summary(entry.id, summary)
+    finally:
+        db.close()
+    logger.info(f"Automatic summary stored for entry {entry.id}")
+    return True
+
+
+async def run(interval: float = INTERVAL_SECONDS) -> None:
+    logger.info("SUMMARY_ON_READY: new entries are summarised once ready")
+    while True:
+        try:
+            while await summarize_next():
+                pass
+        except Exception as e:
+            logger.error(f"Automatic summaries stopped for this round: {e}")
+        await asyncio.sleep(interval)

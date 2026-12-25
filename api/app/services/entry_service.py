@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from uuid import UUID
 import os
 
+from app.core.config import settings
 from app.models.entry import Entry, EntryStatus, SourceType
 from app.models.user import User
 from app.services.authz import visible_entries_filter
@@ -45,6 +46,7 @@ class EntryService:
             word_count=word_count,
             callback_url=callback_url,
             callback_secret=callback_secret,
+            summary_pending=settings.summary_on_ready,
         )
 
         self.db.add(entry)

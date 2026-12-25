@@ -339,12 +339,33 @@ Send a message and receive an AI response in the context of the entry's transcri
 { "message": "...", "timestamp": "2024-01-01T00:00:00Z" }
 ```
 
+A transcript longer than `CHAT_CHUNK_SIZE` is read section by section before the
+answer is written (see [long transcripts](configuration.md#long-transcripts)), which
+takes longer. To follow along, send `Accept: text/event-stream`: the response is
+then a stream of server-sent events instead of JSON, each a `data:` line with one
+JSON object:
+
+```text
+data: {"type": "progress", "stage": "map", "done": 0, "total": 12}
+data: {"type": "progress", "stage": "map", "done": 5, "total": 12}
+data: {"type": "progress", "stage": "reduce"}
+data: {"type": "answer", "message": "...", "timestamp": "2024-01-01T00:00:00"}
+```
+
+`map` events count the sections read and only appear for a long transcript;
+`reduce` means the answer is being written. The stream ends with `answer` or with
+`{"type": "error", "detail": "Failed to generate chat response"}`. Lines starting
+with `:` are keep-alive comments, sent every 15 seconds. Refusals (no access, entry
+not ready) are ordinary HTTP errors before any stream starts. Closing the
+connection stops the remaining LLM requests. The web UI uses the stream to show
+"Reading the transcript: section 5 of 12".
+
 ---
 
 ### Generate a summary
 `POST /api/entries/{id}/summary`
 
-Generate an AI summary of the entry transcript. The entry must have `status: READY`. The generated summary is also saved back to the entry.
+Generate an AI summary of the entry transcript. The entry must have `status: READY`. The generated summary is also saved back to the entry, replacing any earlier one, so calling it again after editing speakers, context or the summary prompt brings the summary up to date. A transcript longer than `SUMMARY_CHUNK_SIZE` is summarised from notes on each of its sections. With `SUMMARY_ON_READY=true` new entries get a summary automatically once they are ready (see [long transcripts](configuration.md#long-transcripts)).
 
 **Response:**
 ```json

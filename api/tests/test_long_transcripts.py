@@ -506,3 +506,32 @@ class ChatStreamRouteTests(UploadTestCase):
             response = self.chat("text/event-stream")
         self.assertIn(": keep-alive\n\n", response.text)
         self.assertEqual(self.events(response)[-1]["message"], "Done.")
+
+
+class ChatEventsTests(IsolatedAsyncioTestCase):
+    async def test_closing_the_stream_cancels_the_remaining_work(self):
+        from app.api.routes import entries
+
+        cancelled = asyncio.Event()
+
+        class Service:
+            async def chat_with_entry(self, **kwargs):
+                await kwargs["on_progress"](
+                    {"type": "progress", "stage": "map", "done": 0, "total": 3},
+                )
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    raise
+
+        stream = entries._chat_events(
+            Service(),
+            SimpleNamespace(id="e"),
+            "Who?",
+            None,
+            "{transcript}",
+        )
+        self.assertIn('"done": 0', await stream.__anext__())
+        await stream.aclose()  # what Starlette does when the client disconnects
+        await asyncio.wait_for(cancelled.wait(), 1)

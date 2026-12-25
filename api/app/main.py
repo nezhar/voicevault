@@ -25,6 +25,7 @@ from app.core.config import (
 )
 from app.db.database import SessionLocal, engine
 from app.scripts.backfill_entry_metrics import run_on_startup
+from app.services import summary_on_ready
 from app.services.oauth_service import OAuthService
 from app.services.permission_service import PermissionService
 from app.services.prompt_template_service import PromptTemplateService
@@ -75,6 +76,9 @@ async def lifespan(app: FastAPI):
     backfill_task = None
     if settings.backfill_metrics_on_startup:
         backfill_task = asyncio.create_task(asyncio.to_thread(run_on_startup))
+    summary_task = None
+    if settings.summary_on_ready:
+        summary_task = asyncio.create_task(summary_on_ready.run())
 
     if settings.mcp_enabled:
         async with app.state.mcp_server.session_manager.run():
@@ -88,6 +92,8 @@ async def lifespan(app: FastAPI):
     if backfill_task is not None and not backfill_task.done():
         print("🔄 Startup metrics backfill still running, leaving it behind")
         backfill_task.cancel()
+    if summary_task is not None:
+        summary_task.cancel()
     print("🔄 API shutting down")
 
 

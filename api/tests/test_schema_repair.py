@@ -45,9 +45,11 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN word_count INTEGER",
                 "ALTER TABLE entries ADD COLUMN callback_url VARCHAR(2048)",
                 "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN summary_pending BOOLEAN NOT NULL "
+                "DEFAULT false",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 6)
+        self.assertEqual(connection.execute.call_count, 7)
 
     @patch("app.db.database.text", side_effect=lambda statement: statement)
     @patch("app.db.database.inspect")
@@ -86,9 +88,11 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN word_count INTEGER",
                 "ALTER TABLE entries ADD COLUMN callback_url VARCHAR(2048)",
                 "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN summary_pending BOOLEAN NOT NULL "
+                "DEFAULT false",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 7)
+        self.assertEqual(connection.execute.call_count, 8)
 
     @patch("app.db.database.inspect")
     def test_skips_when_all_columns_exist(self, inspect_mock):
@@ -108,6 +112,7 @@ class EntrySchemaRepairTests(TestCase):
             {"name": "word_count"},
             {"name": "callback_url"},
             {"name": "callback_secret"},
+            {"name": "summary_pending"},
         ]
         inspect_mock.return_value = inspector
 
@@ -203,6 +208,7 @@ class EntrySchemaRepairTests(TestCase):
                 "word_count",
                 "callback_url",
                 "callback_secret",
+                "summary_pending",
             )
         ]
         inspector = MagicMock()

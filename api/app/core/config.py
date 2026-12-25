@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     chat_chunk_overlap: int = Field(default=300, ge=0)
     summary_chunk_size: int = Field(default=8000, ge=500)
     summary_chunk_overlap: int = Field(default=300, ge=0)
+    # Summarise every new entry once its transcript is ready, without waiting
+    # for POST /summary. Off by default: it costs an LLM request per entry.
+    summary_on_ready: bool = False
 
     @model_validator(mode="after")
     def _overlap_below_half_the_chunk(self):
