@@ -20,8 +20,8 @@ export const PromptTemplatePreviewModal: React.FC<PromptTemplatePreviewModalProp
   }
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-2xl rounded-xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 sm:items-center sm:p-4">
+      <div className="max-h-[90vh] w-full overflow-y-auto rounded-t-xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-xl">
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-4">
           <div>
             <h3 className="text-lg font-semibold text-gray-900">{title}</h3>

@@ -280,7 +280,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
         </Transition.Child>
 
         <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
+          <div className="flex min-h-full items-end justify-center sm:items-center sm:p-4">
             <Transition.Child
               as={Fragment}
               enter="ease-out duration-150"
@@ -290,7 +290,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <Dialog.Panel className="flex w-full max-w-3xl max-h-[85vh] flex-col rounded-xl bg-white shadow-2xl">
+              <Dialog.Panel className="flex max-h-[90vh] w-full flex-col rounded-t-xl bg-white shadow-2xl sm:max-h-[85vh] sm:max-w-3xl sm:rounded-xl">
                 <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
                   <div className="min-w-0">
                     <Dialog.Title className="text-lg font-semibold text-gray-900">

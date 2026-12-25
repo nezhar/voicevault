@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { User } from './types';
@@ -73,5 +73,19 @@ describe('App settings for prompt templates and system prompts', () => {
     expect(settingsButton()).toBeInTheDocument();
     expect(getPromptTemplates).toHaveBeenCalledWith(false);
     expect(getSystemPrompts).toHaveBeenCalled();
+  });
+
+  it('loads the settings dialog when it is first opened', async () => {
+    authState.user = admin;
+
+    render(<App />);
+    await waitFor(() => expect(getEntries).toHaveBeenCalled());
+    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
+
+    fireEvent.click(settingsButton()!);
+    expect(await screen.findByRole('heading', { name: 'Settings' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+    expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
   });
 });

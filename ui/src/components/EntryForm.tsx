@@ -25,6 +25,12 @@ const SUBMISSION_CAPABILITY: Record<SubmissionType, Capability> = {
 const ACCEPTED_EXTENSIONS = ['mp3', 'wav', 'm4a', 'flac', 'ogg', 'opus', 'mp4', 'mpeg', 'webm'];
 const ACCEPTED_FORMATS_LABEL = 'MP3, WAV, M4A, FLAC, OGG, OPUS, MP4, MPEG, WEBM';
 
+const textField =
+  'w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary-500 focus:border-primary-500';
+// Stacked, full-width rows that are easy to tap on phones; inline radios from sm up.
+const submissionOption =
+  'flex min-h-11 items-center rounded-lg border border-gray-200 px-3 sm:min-h-0 sm:border-0 sm:px-0';
+
 const isSupportedAudioOrVideo = (candidate: File): boolean => {
   if (candidate.type.startsWith('audio/') || candidate.type.startsWith('video/')) {
     return true;
@@ -196,8 +202,8 @@ export const EntryForm: React.FC<EntryFormProps> = ({
           <div className="fixed inset-0 bg-black/50" />
         </Transition.Child>
 
-        <div className="fixed inset-0 overflow-y-auto p-4">
-          <div className="flex min-h-full items-center justify-center">
+        <div className="fixed inset-0 overflow-y-auto sm:p-4">
+          <div className="flex min-h-full items-end justify-center sm:items-center">
             <Transition.Child
               as={Fragment}
               enter="ease-out duration-200"
@@ -207,10 +213,10 @@ export const EntryForm: React.FC<EntryFormProps> = ({
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <Dialog.Panel className="w-full max-w-2xl rounded-xl bg-white p-6 shadow-xl">
-                <div className="mb-6 flex items-start justify-between">
+              <Dialog.Panel className="w-full rounded-t-xl bg-white p-4 shadow-xl sm:max-w-2xl sm:rounded-xl sm:p-6">
+                <div className="mb-4 flex items-start justify-between gap-3 sm:mb-6">
                   <div>
-                    <Dialog.Title className="text-2xl font-bold text-gray-900">
+                    <Dialog.Title className="text-xl font-bold text-gray-900 sm:text-2xl">
                       Add New Entry
                     </Dialog.Title>
                     <p className="mt-1 text-sm text-gray-500">
@@ -220,16 +226,16 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                   <button
                     onClick={onClose}
                     disabled={isSubmitting}
-                    className="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                    className="-mr-2 -mt-2 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-50"
                     aria-label="Close add entry dialog"
                   >
                     <X className="h-5 w-5" />
                   </button>
                 </div>
 
-                <div className="mb-6">
-                  <div className="flex flex-wrap gap-4 sm:gap-6">
-                    <label className="flex items-center">
+                <div className="mb-4 sm:mb-6">
+                  <div className="grid gap-2 sm:flex sm:flex-wrap sm:gap-6">
+                    <label className={submissionOption}>
                       <input
                         type="radio"
                         value="upload"
@@ -243,7 +249,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                       <span className="ml-2 text-xs text-green-600 font-medium">(Recommended)</span>
                     </label>
 
-                    <label className="flex items-center">
+                    <label className={submissionOption}>
                       <input
                         type="radio"
                         value="url"
@@ -256,7 +262,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                       <span className="ml-2 text-sm font-medium text-gray-700">From URL</span>
                     </label>
 
-                    <label className="flex items-center">
+                    <label className={submissionOption}>
                       <input
                         type="radio"
                         value="transcript"
@@ -282,7 +288,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="Enter a title for your entry"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+                      className={textField}
                     />
                   </div>
 
@@ -319,7 +325,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                         onChange={(e) => setUrl(e.target.value)}
                         placeholder="https://vimeo.com/video-id or https://soundcloud.com/..."
                         required
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+                        className={textField}
                       />
                       <div className="mt-1 space-y-1">
                         <p className="text-sm text-green-600">
@@ -346,7 +352,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                         onDragLeave={handleDragLeave}
                         onDrop={handleDrop}
                         aria-label="File drop zone"
-                        className={`mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-dashed rounded-md transition-colors ${
+                        className={`mt-1 flex justify-center px-4 pt-5 pb-6 border-2 border-dashed rounded-md transition-colors sm:px-6 ${
                           isDragging
                             ? 'border-primary-500 bg-primary-50'
                             : 'border-gray-300 hover:border-primary-400'
@@ -354,7 +360,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                       >
                         <div className="space-y-1 text-center">
                           <Upload className="mx-auto h-12 w-12 text-gray-400" />
-                          <div className="flex text-sm text-gray-600">
+                          <div className="flex flex-wrap justify-center text-sm text-gray-600">
                             <label
                               htmlFor="file"
                               className="relative cursor-pointer bg-white rounded-md font-medium text-primary-600 hover:text-primary-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-primary-500"
@@ -374,7 +380,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                             MP3, WAV, M4A, FLAC, OGG, OPUS, MP4, MPEG, WEBM
                           </p>
                           {file && (
-                            <p className="text-sm text-primary-600 font-medium">
+                            <p className="break-all text-sm text-primary-600 font-medium">
                               Selected: {file.name}
                             </p>
                           )}
@@ -398,7 +404,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                         rows={10}
                         required
                         placeholder="Paste your existing transcript here"
-                        className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+                        className={textField}
                       />
                       <p className="mt-1 text-sm text-gray-500">
                         This creates a ready-to-chat entry immediately, without audio processing.
@@ -418,7 +424,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                       value={projectId}
                       onChange={(e) => setProjectId(e.target.value)}
                       disabled={isSubmitting}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-primary-500 focus:border-primary-500"
+                      className={textField}
                     >
                       <option value="">Private (only me)</option>
                       {editableProjects.map((project) => (
@@ -438,7 +444,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="flex min-h-11 w-full items-center justify-center rounded-md border border-transparent bg-primary-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isSubmitting ? (
                       <>

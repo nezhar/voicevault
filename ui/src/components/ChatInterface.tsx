@@ -19,6 +19,9 @@ interface Message {
   timestamp: Date;
 }
 
+const templateButton =
+  'rounded-md px-3 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:py-1.5';
+
 export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) => {
   const can = useCan();
   const canChat = can('entries.chat', entry.project_id);
@@ -248,16 +251,19 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   ];
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl h-[80vh] flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black bg-opacity-50 sm:items-center sm:p-4">
+      {/* Full screen on phones, a dialog from sm up */}
+      <div className="flex h-full w-full flex-col bg-white shadow-xl sm:h-[80vh] sm:max-w-4xl sm:rounded-lg">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <div className="flex items-center space-x-3">
-            <FileText className="h-5 w-5 text-primary-600" />
-            <div>
-              <h3 className="font-semibold text-gray-900">{entry.title}</h3>
-              <div className="flex items-center space-x-2">
-                <p className="text-sm text-gray-500">
+        <div className="flex items-start justify-between gap-3 border-b border-gray-200 p-3 sm:items-center sm:p-4">
+          <div className="flex min-w-0 items-start space-x-3 sm:items-center">
+            <FileText className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 sm:mt-0" />
+            <div className="min-w-0">
+              <h3 className="truncate font-semibold text-gray-900" title={entry.title}>
+                {entry.title}
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <p className="text-xs text-gray-500 sm:text-sm">
                   Chat about this content • {entry.transcript?.length || 0} characters
                 </p>
                 {entry.transcript && (
@@ -309,7 +315,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
           </div>
           <button
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-gray-600 rounded-md hover:bg-gray-100 transition-colors"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
+            aria-label="Close chat"
+            title="Close chat"
           >
             <X className="h-5 w-5" />
           </button>
@@ -318,7 +326,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         {/* Transcript Display */}
         {showTranscript && entry.transcript && (
           <div className="border-b border-gray-200 bg-gray-50">
-            <div className="p-4 max-h-48 overflow-y-auto">
+            <div className="max-h-48 overflow-y-auto p-3 sm:p-4">
               <h4 className="text-sm font-medium text-gray-900 mb-2">Transcript</h4>
               <div className="text-sm text-gray-700 whitespace-pre-wrap">{entry.transcript}</div>
             </div>
@@ -326,7 +334,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         )}
 
         {/* Messages */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
           {!isEntryReady ? (
             <div className="flex items-center justify-center h-full">
               <div className="text-center">
@@ -352,7 +360,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                   className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[70%] rounded-lg px-4 py-2 ${
+                    className={`max-w-[88%] rounded-lg px-4 py-2 sm:max-w-[70%] ${
                       message.sender === 'user'
                         ? 'bg-primary-600 text-white'
                         : 'bg-gray-100 text-gray-900'
@@ -481,8 +489,8 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
 
         {/* Input */}
         {canChat ? (
-          <div className="border-t border-gray-200 p-4">
-            <form onSubmit={handleSendMessage} className="flex flex-col gap-2 sm:flex-row">
+          <div className="border-t border-gray-200 p-3 sm:p-4">
+            <form onSubmit={handleSendMessage} className="flex items-end gap-2 sm:items-stretch">
               <textarea
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
@@ -491,19 +499,22 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                 }
                 disabled={isLoading || !isEntryReady}
                 rows={Math.min(Math.max(inputValue.split('\n').length, 2), 6)}
-                className="flex-1 resize-y rounded-md border border-gray-300 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-primary-500 disabled:opacity-50"
+                className="min-w-0 flex-1 resize-y rounded-md border border-gray-300 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-primary-500 disabled:opacity-50"
               />
               <button
                 type="submit"
                 disabled={!inputValue.trim() || isLoading || !isEntryReady}
-                className="self-end rounded-md bg-primary-600 px-4 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50 sm:self-auto"
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-md bg-primary-600 px-4 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="Send message"
+                title="Send message"
               >
                 <Send className="h-4 w-4" />
               </button>
             </form>
 
             {isEntryReady && messages.length <= 1 && (
-              <div className="mt-4 space-y-4">
+              // Scrolls on its own on phones so the conversation keeps most of the screen.
+              <div className="mt-3 max-h-[40vh] space-y-4 overflow-y-auto sm:mt-4 sm:max-h-none sm:overflow-visible">
                 <div>
                   <p className="mb-2 text-xs text-gray-500">Quick fill</p>
                   <div className="flex flex-wrap gap-2">
@@ -512,7 +523,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                         key={index}
                         onClick={() => handleQuestionClick(question)}
                         disabled={isLoading}
-                        className="rounded-full border border-gray-200 bg-gray-100 px-3 py-1 text-xs text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="rounded-full border border-gray-200 bg-gray-100 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 sm:py-1"
                       >
                         {question}
                       </button>
@@ -552,7 +563,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                               onClick={() => setPreviewTemplate(template)}
                               disabled={isLoading}
                               aria-label={`Preview ${template.label}`}
-                              className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
                             >
                               Preview
                             </button>
@@ -560,7 +571,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                               onClick={() => handleTemplateUse(template, false)}
                               disabled={isLoading}
                               aria-label={`Use Only ${template.label}`}
-                              className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
                             >
                               Use Only
                             </button>
@@ -568,7 +579,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                               onClick={() => handleTemplateUse(template, true)}
                               disabled={isLoading}
                               aria-label={`Use & Send ${template.label}`}
-                              className="rounded-md bg-primary-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              className={`${templateButton} bg-primary-600 text-white hover:bg-primary-700`}
                             >
                               Use &amp; Send
                             </button>
@@ -592,7 +603,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
             )}
           </div>
         ) : (
-          <div className="border-t border-gray-200 p-4 text-sm text-gray-500">
+          <div className="border-t border-gray-200 p-3 text-sm text-gray-500 sm:p-4">
             You can read this transcript, but chat is not enabled for you here.
           </div>
         )}

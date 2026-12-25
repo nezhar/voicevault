@@ -27,11 +27,16 @@ interface SidebarProps {
 }
 
 const itemClass = (active: boolean) =>
-  `w-full flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+  `w-full flex items-center gap-2 rounded-md px-3 py-3 text-sm font-medium transition-colors md:py-2 ${
     active
       ? 'bg-primary-50 text-primary-700'
       : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
   }`;
+
+// Shown on hover or keyboard focus where the device can hover; touch screens have
+// no hover, so there the buttons stay visible and get a larger tap area.
+const projectActionClass =
+  'ml-1 rounded p-2.5 text-gray-400 hover:bg-gray-100 hover:text-gray-700 [@media(hover:hover)]:hidden [@media(hover:hover)]:p-1 [@media(hover:hover)]:group-focus-within:block [@media(hover:hover)]:group-hover:block';
 
 export const Sidebar: React.FC<SidebarProps> = ({
   view,
@@ -43,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <nav className="flex h-full w-60 flex-col gap-1 border-r border-gray-200 bg-white p-3">
+    <nav className="flex h-full w-60 flex-col gap-1 overflow-y-auto border-r border-gray-200 bg-white p-3">
       <button
         onClick={() => onSelectView({ kind: 'all' })}
         className={itemClass(view.kind === 'all')}
@@ -92,14 +97,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
             <button
               onClick={copyLink}
-              className="ml-1 hidden rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:block"
+              className={projectActionClass}
               aria-label={`Copy link to ${project.name}`}
             >
               <Link className="h-4 w-4" />
             </button>
             <button
               onClick={() => onOpenSettings(project)}
-              className="ml-1 hidden rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:block"
+              className={projectActionClass}
               aria-label={`Settings for ${project.name}`}
             >
               <Settings className="h-4 w-4" />
@@ -111,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {canCreateProject && (
         <button
           onClick={onCreateProject}
-          className="mt-1 flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+          className="mt-1 flex items-center gap-2 rounded-md px-3 py-3 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-900 md:py-2"
         >
           <Plus className="h-4 w-4" />
           New Project

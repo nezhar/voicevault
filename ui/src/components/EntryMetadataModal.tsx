@@ -108,7 +108,7 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
         </Transition.Child>
 
         <div className="fixed inset-0 overflow-y-auto">
-          <div className="flex min-h-full items-center justify-center p-4">
+          <div className="flex min-h-full items-end justify-center sm:items-center sm:p-4">
             <Transition.Child
               as={Fragment}
               enter="ease-out duration-150"
@@ -118,7 +118,7 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
               leaveFrom="opacity-100 scale-100"
               leaveTo="opacity-0 scale-95"
             >
-              <Dialog.Panel className="w-full max-w-2xl rounded-xl bg-white shadow-2xl">
+              <Dialog.Panel className="w-full rounded-t-xl bg-white shadow-2xl sm:max-w-2xl sm:rounded-xl">
                 <div className="flex items-start justify-between border-b border-gray-200 px-5 py-4">
                   <Dialog.Title className="text-lg font-semibold text-gray-900">
                     Edit entry details
