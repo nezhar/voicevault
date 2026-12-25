@@ -4,6 +4,7 @@ import sys
 from loguru import logger
 
 from app.core.config import settings
+from app.services.callback_service import callbacks
 from app.services.worker_service import WorkerService
 from app.services.database import engine
 
@@ -65,7 +66,10 @@ async def main():
         logger.info("Worker interrupted by user")
     except Exception as e:
         logger.error(f"Worker crashed: {str(e)}")
+        await callbacks.close()
         sys.exit(1)
+
+    await callbacks.close()
 
     logger.info("Worker shutdown complete")
 

@@ -105,6 +105,8 @@ def ingest_upload(
     content_type: str | None = None,
     language: str | None = None,
     project_id: UUID | None = None,
+    callback_url: str | None = None,
+    callback_secret: str | None = None,
     on_stored: Callable[[Entry], None] | None = None,
 ) -> Entry:
     """Validate, create the entry, store the file, and queue it for the ASR worker.
@@ -135,6 +137,8 @@ def ingest_upload(
         user_id=user.id,
         project_id=project_id,
         file_size_bytes=size,
+        callback_url=callback_url,
+        callback_secret=callback_secret,
     )
     entry_id = entry.id
     s3_key = f"uploads/{entry_id}.{extension}"

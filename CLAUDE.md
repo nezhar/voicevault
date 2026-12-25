@@ -437,6 +437,16 @@ Single-use links behind the MCP `upload_file` tool (`app/api/routes/uploads.py`,
   `get_current_user`, and re-checks the creator's PAT, account and project role at upload time
 - Both upload paths share `app/services/upload_service.py:ingest_upload`
 
+### Processing Callbacks
+Uploads (form fields), upload links and `POST /api/entries/url` take optional `callback_url` and
+`callback_secret` (`app/core/callbacks.py` validates them; stored on `entries`/`upload_sessions`,
+never returned). The worker's `EntryService` hands an entry that becomes READY or ERROR to
+`app/services/callback_service.py`, which POSTs `entry.ready`/`entry.error` in the background:
+Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature` with the secret),
+no redirects, retries after 10 s / 1 min / 5 min (network errors, 5xx, 408/425/429), in memory only.
+Unless `CALLBACK_ALLOW_PRIVATE_NETWORKS=true`, every resolved address must be public and the request
+goes to the checked IP (original Host header and TLS name), bypassing `HTTP(S)_PROXY`. Docs: `docs/api.md#processing-callbacks`
+
 ### Chat & Analysis
 - `POST /api/entries/{id}/chat` - Chat with transcript (JSON: `{"message": "..."}`)
   - Returns AI response using configured LLM provider

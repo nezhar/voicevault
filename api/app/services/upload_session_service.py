@@ -55,6 +55,8 @@ class UploadSessionService:
         project_id: UUID | None,
         expected_size_bytes: int | None,
         expected_sha256: str | None,
+        callback_url: str | None = None,
+        callback_secret: str | None = None,
     ) -> tuple[UploadSession, str]:
         """Create a link and return it with its raw token (never stored)."""
 
@@ -98,6 +100,8 @@ class UploadSessionService:
             project_id=project_id,
             expected_size_bytes=expected_size_bytes,
             expected_sha256=expected_sha256.lower() if expected_sha256 else None,
+            callback_url=callback_url,
+            callback_secret=callback_secret,
             created_at=now,
             expires_at=now + timedelta(minutes=settings.upload_session_ttl_minutes),
         )

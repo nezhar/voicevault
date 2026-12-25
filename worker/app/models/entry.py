@@ -56,5 +56,8 @@ class Entry(Base):
     file_size_bytes = Column(BigInteger, nullable=True)
     duration_seconds = Column(Float, nullable=True)
     word_count = Column(Integer, nullable=True)
+    # Called once processing ends (READY or ERROR), see services/callback_service.py
+    callback_url = Column(String(2048), nullable=True)
+    callback_secret = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

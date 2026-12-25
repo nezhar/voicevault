@@ -45,6 +45,11 @@ from app.services.authz import (
 )
 from app.services.upload_service import ingest_upload
 from app.core.auth import get_current_user
+from app.core.callbacks import (
+    CALLBACK_SECRET_DESCRIPTION,
+    CALLBACK_URL_DESCRIPTION,
+    normalize_callback,
+)
 from app.core.capabilities import Capability
 from app.services.permission_service import current_effective, require_capability
 
@@ -82,12 +87,24 @@ async def upload_file(
     file: UploadFile = File(...),
     language: str | None = Form(default=None),
     project_id: str | None = Form(default=None),
+    callback_url: str | None = Form(default=None, description=CALLBACK_URL_DESCRIPTION),
+    callback_secret: str | None = Form(
+        default=None,
+        description=CALLBACK_SECRET_DESCRIPTION,
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Upload audio or video file"""
 
     language = _normalize_language(language)
+    try:
+        callback_url, callback_secret = normalize_callback(
+            callback_url,
+            callback_secret,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
     # form fields arrive as strings; treat "" like an omitted field
     try:
@@ -119,6 +136,8 @@ async def upload_file(
         content_type=file.content_type,
         language=language,
         project_id=target_project_id,
+        callback_url=callback_url,
+        callback_secret=callback_secret,
     )
     return EntryResponse.from_orm(entry)
 
@@ -155,6 +174,8 @@ async def create_from_url(
         language=entry_data.language,
         user_id=current_user.id,
         project_id=entry_data.project_id,
+        callback_url=entry_data.callback_url,
+        callback_secret=entry_data.callback_secret,
     )
 
     # TODO: Start background processing for URL download and ASR

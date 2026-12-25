@@ -130,6 +130,8 @@ async def create_upload_session(
         project_id=data.project_id,
         expected_size_bytes=data.size_bytes,
         expected_sha256=data.sha256,
+        callback_url=data.callback_url,
+        callback_secret=data.callback_secret,
     )
     return UploadSessionCreated(
         **_session_fields(session),
@@ -377,6 +379,8 @@ def _store_claimed(
                 fileobj=spool,
                 language=session.language,
                 project_id=session.project_id,
+                callback_url=session.callback_url,
+                callback_secret=session.callback_secret,
                 on_stored=lambda entry: service.complete_in_transaction(
                     session_id,
                     claim_id,

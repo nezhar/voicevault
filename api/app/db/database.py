@@ -9,6 +9,13 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
 
+# Shared by entries and upload_sessions
+_CALLBACK_COLUMNS = {
+    "callback_url": "VARCHAR(2048)",
+    "callback_secret": "VARCHAR(255)",
+}
+
+
 def ensure_entry_schema() -> None:
     """Backfill additive columns for older databases without requiring Alembic."""
 
@@ -70,6 +77,20 @@ def ensure_entry_schema() -> None:
         statements.append(
             text("ALTER TABLE entries ADD COLUMN word_count INTEGER"),
         )
+
+    for column, ddl in _CALLBACK_COLUMNS.items():
+        if column not in columns:
+            statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} {ddl}"))
+
+    if "upload_sessions" in inspector.get_table_names():
+        session_columns = {
+            column["name"] for column in inspector.get_columns("upload_sessions")
+        }
+        for column, ddl in _CALLBACK_COLUMNS.items():
+            if column not in session_columns:
+                statements.append(
+                    text(f"ALTER TABLE upload_sessions ADD COLUMN {column} {ddl}"),
+                )
 
     if not statements:
         return

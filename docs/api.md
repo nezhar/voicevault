@@ -54,6 +54,8 @@ See [authentication.md](authentication.md) for details.
 Multipart form upload. Accepts audio and video files.
 
 **Request:** `multipart/form-data` with `title` (string, required) and `file` fields.
+Optional: `language`, `project_id`, and `callback_url` / `callback_secret` (see
+[processing callbacks](#processing-callbacks)).
 
 **Response:** Entry object with `id` and `status: NEW`.
 
@@ -71,7 +73,9 @@ the link's own token. Links require `PUBLIC_BASE_URL` (503 otherwise).
 `POST /api/entries/upload-sessions` creates a link. All fields are optional and
 checked before any bytes are sent: `title`, `filename` (supported extension),
 `size_bytes` (≤ `MAX_UPLOAD_SIZE`), `sha256` (hex), `language`, `project_id`
-(editor role required). At most 20 unused links per user (429).
+(editor role required), `callback_url` and `callback_secret` (passed on to the
+entry, see [processing callbacks](#processing-callbacks)). At most 20 unused
+links per user (429).
 
 ```json
 {
@@ -119,6 +123,9 @@ Submit a URL for download and transcription (YouTube, Vimeo, SoundCloud, direct 
 { "title": "My Recording", "source_url": "https://example.com/audio.mp3" }
 ```
 
+Optional: `language`, `project_id`, and `callback_url` / `callback_secret` (see
+[processing callbacks](#processing-callbacks)).
+
 **Response:** Entry object with `status: NEW`.
 
 ---
@@ -134,6 +141,85 @@ Create an entry directly from an existing transcript (no audio processing requir
 ```
 
 **Response:** Entry object with `status: READY`.
+
+---
+
+### Processing callbacks
+Uploads, upload links and URL imports accept an optional `callback_url`. Once
+processing ends, the worker sends a `POST` with a JSON event to it, so a client
+does not have to poll the entry:
+
+| Event | When |
+|-------|------|
+| `entry.ready` | The transcript is stored (`status: READY`) |
+| `entry.error` | Processing failed for good (`status: ERROR`); `error_message` says why |
+
+```json
+{
+  "type": "entry.ready",
+  "timestamp": "2026-12-20T17:40:00Z",
+  "data": {
+    "id": "…",
+    "title": "Weekly sync",
+    "status": "READY",
+    "source_type": "upload",
+    "language": "en",
+    "duration_seconds": 1834.2,
+    "word_count": 5120,
+    "error_message": null
+  }
+}
+```
+
+The event carries no transcript: fetch it with `GET /api/entries/{id}`. The API
+never returns the callback URL or secret. A URL that is not an absolute `http(s)`
+URL, an invalid secret, or a secret without a URL is refused with 422.
+
+**Signature.** With a `callback_secret`, requests are signed in the
+[Standard Webhooks](https://www.standardwebhooks.com) format, so any Standard
+Webhooks library can verify them. The secret is base64 of 24 to 64 random bytes,
+optionally prefixed with `whsec_`:
+
+```bash
+echo "whsec_$(openssl rand -base64 32)"
+```
+
+Every request carries `webhook-id` (the same on every attempt of one event; use
+it to drop duplicates) and `webhook-timestamp` (Unix seconds). With a secret it
+also carries `webhook-signature: v1,<signature>`: the base64 HMAC-SHA256, keyed
+with the decoded secret, of `<webhook-id>.<webhook-timestamp>.<body>`. Checking it
+without a library:
+
+```python
+import base64, hashlib, hmac, time
+
+def verify(secret: str, headers, body: bytes) -> bool:
+    key = base64.b64decode(secret.removeprefix("whsec_"))
+    signed = f"{headers['webhook-id']}.{headers['webhook-timestamp']}.".encode() + body
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    fresh = abs(time.time() - int(headers["webhook-timestamp"])) < 300
+    return fresh and any(
+        hmac.compare_digest(signature.removeprefix("v1,"), expected)
+        for signature in headers["webhook-signature"].split()
+    )
+```
+
+**Delivery.** Any 2xx answer counts as delivered. Network errors, timeouts
+(10 seconds), 5xx, 408, 425 and 429 are retried after 10 seconds, 1 minute and
+5 minutes. Any other answer ends the delivery, including redirects, which are not
+followed. Retries are kept in memory, so a worker restart drops them. If a missed
+callback matters, keep checking the entry now and then as well. A failed callback
+never changes the entry.
+
+**Network.** By default the callback host must resolve to public addresses only:
+loopback, private, link-local (including cloud metadata endpoints) and other
+non-public addresses are refused, and the worker logs a warning instead. Set
+`CALLBACK_ALLOW_PRIVATE_NETWORKS=true` when your receivers run on your own network
+(see [configuration](configuration.md#processing)). While the check is on, the worker
+connects to the addresses it checked, trying the next one when a connection cannot be
+made, and ignores `HTTP_PROXY` and `HTTPS_PROXY`: a proxy would open its own
+connection to an address nobody checked. With the setting on, the proxy variables
+apply as usual.
 
 ---
 

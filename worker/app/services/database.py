@@ -67,6 +67,16 @@ def ensure_entry_schema() -> None:
             text("ALTER TABLE entries ADD COLUMN word_count INTEGER"),
         )
 
+    if "callback_url" not in columns:
+        statements.append(
+            text("ALTER TABLE entries ADD COLUMN callback_url VARCHAR(2048)"),
+        )
+
+    if "callback_secret" not in columns:
+        statements.append(
+            text("ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)"),
+        )
+
     if not statements:
         return
 

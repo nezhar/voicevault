@@ -69,6 +69,10 @@ class Entry(Base):
     duration_seconds = Column(Float, nullable=True)
     word_count = Column(Integer, nullable=True)
     error_message = Column(Text, nullable=True)
+    # Called by the worker once processing ends (READY or ERROR); never returned
+    # by the API. The secret signs the callback (Standard Webhooks format).
+    callback_url = Column(String(2048), nullable=True)
+    callback_secret = Column(String(255), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

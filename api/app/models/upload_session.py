@@ -44,6 +44,9 @@ class UploadSession(Base):
     project_id = Column(UUID(as_uuid=True), nullable=True)
     expected_size_bytes = Column(BigInteger, nullable=True)
     expected_sha256 = Column(String(64), nullable=True)
+    # Copied to the entry once the file arrives; never returned by the API.
+    callback_url = Column(String(2048), nullable=True)
+    callback_secret = Column(String(255), nullable=True)
     created_at = Column(DateTime, nullable=False, default=utcnow)
     expires_at = Column(DateTime, nullable=False)
     # Set while the received file is being stored; cleared again on failure.

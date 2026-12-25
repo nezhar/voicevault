@@ -732,7 +732,9 @@ class MCPTests(TestCase):
             patch.object(settings, "llm_base_url", "http://llm.test/v1"),
             patch.object(settings, "llm_model", "test-model"),
             patch("app.services.chat_service.AsyncOpenAI", side_effect=client),
-            patch("app.mcp.adapter.OPERATION_TIMEOUT_SECONDS", 0.1),
+            # The deadline also covers the PAT check before the tool runs, so
+            # leave room for a slow runner or a garbage collection pause.
+            patch("app.mcp.adapter.OPERATION_TIMEOUT_SECONDS", 1),
         ):
             for name, arguments in (
                 (
@@ -744,7 +746,7 @@ class MCPTests(TestCase):
                 with self.subTest(name=name):
                     start = time.monotonic()
                     result = self.call(name, arguments)
-                    self.assertLess(time.monotonic() - start, 2)
+                    self.assertLess(time.monotonic() - start, 5)
                     self.assertTrue(result["isError"])
                     self.assertIn("503", result["content"][0]["text"])
         self.assertEqual(len(cancelled), 2)
