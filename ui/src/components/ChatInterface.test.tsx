@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ChatInterface } from './ChatInterface';
 
@@ -69,7 +69,72 @@ describe('ChatInterface prompt templates', () => {
         expect.objectContaining({
           message: '## Action Items\n- List action items',
         }),
+        expect.any(Function),
+        expect.any(AbortSignal),
       );
     });
+  });
+});
+
+describe('ChatInterface progress on long transcripts', () => {
+  beforeEach(() => {
+    getPromptTemplates.mockResolvedValue([]);
+  });
+
+  it('shows the sections being read, then the answer being written', async () => {
+    let report: (progress: unknown) => void = () => undefined;
+    let finish: (response: { message: string; timestamp: string }) => void = () => undefined;
+    chatWithEntry.mockImplementation((_id, _data, onProgress) => {
+      report = onProgress;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Who decided?' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await waitFor(() => expect(chatWithEntry).toHaveBeenCalled());
+
+    act(() => report({ type: 'progress', stage: 'map', done: 3, total: 12 }));
+    expect(screen.getByRole('status')).toHaveTextContent('Reading the transcript: section 3 of 12');
+    act(() => report({ type: 'progress', stage: 'reduce' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Writing the answer');
+
+    await act(async () => finish({ message: 'Ana did.', timestamp: '2026-12-25T10:00:00Z' }));
+    expect(screen.getByText('Ana did.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('says nothing extra for a transcript answered in one request', async () => {
+    let report: (progress: unknown) => void = () => undefined;
+    chatWithEntry.mockImplementation((_id, _data, onProgress) => {
+      report = onProgress;
+      return new Promise(() => undefined);
+    });
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Summary?' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await waitFor(() => expect(chatWithEntry).toHaveBeenCalled());
+
+    act(() => report({ type: 'progress', stage: 'reduce' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('cancels a pending answer when the chat is closed', async () => {
+    let signal: AbortSignal | undefined;
+    chatWithEntry.mockImplementation((_id, _data, _onProgress, abortSignal) => {
+      signal = abortSignal;
+      return new Promise(() => undefined);
+    });
+    const { unmount } = render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Long one?' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await waitFor(() => expect(signal).toBeDefined());
+
+    unmount();
+    expect(signal!.aborted).toBe(true);
   });
 });

@@ -434,6 +434,51 @@ LLM_MAX_TOKENS=8192
 LLM_EXTRA_BODY={"chat_template_kwargs": {"enable_thinking": false}}
 ```
 
+### Long transcripts
+
+A transcript can be longer than the model's context window. When a chat or summary
+transcript exceeds the chunk size, VoiceVault splits it into overlapping sections and
+works section by section (map-reduce):
+
+1. Each section is read on its own, up to 4 at a time. For a chat, the model notes
+   what in the section bears on the question. A follow-up such as "when is that
+   due?" is first rewritten into a standalone question, so each section knows what
+   "that" means. For a summary, the model takes notes on every section.
+2. The notes are merged until they fit the chunk size again. Each merge request
+   stays within the chunk size too, unless two neighbouring notes alone exceed it.
+3. The answer or summary is written from the notes with your
+   [system prompt](api.md#system-prompts), the notes taking the place of
+   `{transcript}`.
+
+A section that fails twice is not dropped silently. The notes then say which
+section could not be analysed, and the model is told to mention that the answer
+may be incomplete. When no section can be read at all, the request fails. A
+transcript within the chunk size still takes a single request, exactly as before.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CHAT_CHUNK_SIZE` | `8000` | Largest transcript answered in one chat request, and the size of each section beyond it, in estimated tokens (about 4 characters each; at least 500) |
+| `CHAT_CHUNK_OVERLAP` | `300` | Tokens shared by consecutive chat sections, so a passage cut at a boundary is still read whole once; at most half of `CHAT_CHUNK_SIZE` |
+| `SUMMARY_CHUNK_SIZE` | `8000` | The same for summaries |
+| `SUMMARY_CHUNK_OVERLAP` | `300` | The same for summaries |
+| `SUMMARY_ON_READY` | `false` | Summarise every new entry once its transcript is ready, without waiting for `POST /summary` |
+
+Pick a chunk size that fits your model's context window with room for the system
+prompt, the conversation and the reply. The token estimate is close for English;
+other languages and scripts usually need more tokens per character, so lower the
+size for them. A long transcript costs one request per section plus the merges and
+the answer, and takes correspondingly longer. MCP tool calls still give up after
+180 s, so an MCP client chatting about a very long transcript may need a larger
+chunk size or a faster model.
+
+With `SUMMARY_ON_READY=true` the API flags each entry created or retranscribed from
+then on. Once the entry is `READY`, a background task in the API writes its summary
+with the stored summary prompt and saves it to the entry, unless the transcript
+changed in the meantime: then the summary of the old transcript is dropped and the
+new one is summarised once it is ready. Entries that existed before are left alone.
+A failed summary is not retried; `POST /api/entries/{id}/summary` still makes one at
+any time.
+
 The API refuses to start when `LLM_BASE_URL` or `LLM_MODEL` is missing. It also
 refuses to start when a retired variable from earlier releases (`LLM_PROVIDER`,
 `CEREBRAS_API_KEY`, `NEBIUS_API_KEY`, `OLLAMA_BASE_URL`, `OLLAMA_MODEL`) is present

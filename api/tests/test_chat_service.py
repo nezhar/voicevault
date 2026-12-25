@@ -199,7 +199,7 @@ class ChatServiceTests(IsolatedAsyncioTestCase):
         service = make_service([], response=httpx.Response(200, json=empty))
         self.assertFalse(await service.health_check())
 
-    async def test_chat_sends_the_given_system_prompt_before_the_history(self):
+    async def test_chat_sends_the_given_prompt_before_the_history(self):
         requests = []
         service = make_service(requests)
 
@@ -211,7 +211,7 @@ class ChatServiceTests(IsolatedAsyncioTestCase):
                 {"role": "system", "content": "ignored"},
                 {"role": "assistant", "content": "Reply"},
             ],
-            system_prompt="Custom chat prompt",
+            prompt_body="Custom chat prompt",
         )
 
         messages = json.loads(requests[0].content)["messages"]
@@ -240,7 +240,7 @@ class ChatServiceTests(IsolatedAsyncioTestCase):
         requests = []
         service = make_service(requests)
 
-        await service.generate_summary(ENTRY, system_prompt="Custom summary prompt")
+        await service.generate_summary(ENTRY, prompt_body="Custom summary prompt")
 
         messages = json.loads(requests[0].content)["messages"]
         self.assertEqual(

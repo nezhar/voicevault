@@ -77,18 +77,26 @@ def validate_prompt_body(task: str, body: str) -> None:
         )
 
 
-def render_prompt_body(task: str, body: str, entry) -> str:
+def render_prompt_body(
+    task: str,
+    body: str,
+    entry,
+    transcript: str | None = None,
+) -> str:
     """Fill a prompt's placeholders from the entry.
 
-    A body whose placeholders cannot be filled (an unknown name, a stray
-    brace) is used as it is, so a broken prompt degrades instead of failing
-    every chat.
+    `transcript` replaces the entry's transcript, e.g. with the notes taken
+    from a transcript too long to send whole. A body whose placeholders cannot
+    be filled (an unknown name, a stray brace) is used as it is, so a broken
+    prompt degrades instead of failing every chat.
     """
 
+    if transcript is None:
+        transcript = getattr(entry, "transcript", None) or ""
     try:
         return body.format(
             entry_title=(getattr(entry, "title", None) or ""),
-            transcript=(getattr(entry, "transcript", None) or ""),
+            transcript=transcript,
             speakers=(getattr(entry, "speakers", None) or "").strip(),
             additional_context=(
                 getattr(entry, "additional_context", None) or ""
@@ -99,10 +107,6 @@ def render_prompt_body(task: str, body: str, entry) -> str:
             f"Failed to render system prompt for task={task}: {exc!r}. Using raw body.",
         )
         return body
-
-
-def render_default_prompt(task: str, entry) -> str:
-    return render_prompt_body(task, DEFAULT_PROMPTS[task], entry)
 
 
 class SystemPromptService:

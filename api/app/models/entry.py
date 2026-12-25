@@ -59,6 +59,9 @@ class Entry(Base):
     transcript_words = Column(Text, nullable=True)
     transcript_segments = Column(Text, nullable=True)
     summary = Column(Text, nullable=True)
+    # Set at creation while SUMMARY_ON_READY is on; app/services/summary_on_ready.py
+    # summarises the entry once it is READY and clears it.
+    summary_pending = Column(Boolean, nullable=False, default=False)
     speakers = Column(Text, nullable=True)
     additional_context = Column(Text, nullable=True)
     language = Column(String(16), nullable=True)

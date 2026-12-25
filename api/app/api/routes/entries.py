@@ -4,6 +4,9 @@ from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 from uuid import UUID
 from datetime import datetime
+from types import SimpleNamespace
+import asyncio
+import json
 import re
 from loguru import logger
 
@@ -507,7 +510,71 @@ async def move_entry_to_project(
     return EntryResponse.from_orm(entry)
 
 
-@router.post("/{entry_id}/chat", response_model=ChatResponse)
+# A comment line this often keeps proxies from closing a quiet event stream.
+_CHAT_KEEPALIVE_SECONDS = 15
+
+
+def _sse(event: dict) -> str:
+    return f"data: {json.dumps(event)}\n\n"
+
+
+async def _chat_events(chat_service: ChatService, entry, message, history, prompt_body):
+    """The chat as server-sent events: progress, then answer or error."""
+
+    events: asyncio.Queue = asyncio.Queue()
+
+    async def answer():
+        try:
+            reply = await chat_service.chat_with_entry(
+                entry=entry,
+                user_message=message,
+                conversation_history=history,
+                prompt_body=prompt_body,
+                on_progress=events.put,
+            )
+            response = ChatResponse(message=reply, timestamp=datetime.utcnow())
+            await events.put({"type": "answer", **response.model_dump(mode="json")})
+        except Exception as e:
+            logger.error(f"Chat error for entry {entry.id}: {str(e)}")
+            await events.put(
+                {"type": "error", "detail": "Failed to generate chat response"},
+            )
+
+    task = asyncio.create_task(answer())
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(
+                    events.get(),
+                    _CHAT_KEEPALIVE_SECONDS,
+                )
+            except TimeoutError:
+                yield ": keep-alive\n\n"
+                continue
+            yield _sse(event)
+            if event["type"] in ("answer", "error"):
+                return
+    finally:
+        # The client went away: stop paying for the remaining LLM calls.
+        task.cancel()
+
+
+@router.post(
+    "/{entry_id}/chat",
+    response_model=ChatResponse,
+    responses={
+        200: {
+            "content": {
+                "text/event-stream": {
+                    "description": (
+                        "Sent instead of JSON when the request accepts "
+                        "text/event-stream: progress events, then answer or error"
+                    ),
+                },
+            },
+        },
+    },
+)
 async def chat_with_entry(
     entry_id: UUID,
     chat_request: ChatRequest,
@@ -515,7 +582,13 @@ async def chat_with_entry(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Chat about an entry's transcript using the configured LLM"""
+    """Chat about an entry's transcript using the configured LLM.
+
+    A transcript longer than CHAT_CHUNK_SIZE is read section by section first.
+    With `Accept: text/event-stream` the reply is a stream of `data: {json}`
+    events: `progress` (`stage` `map` with `done`/`total`, then `reduce`), then
+    `answer` (`message`, `timestamp`) or `error` (`detail`).
+    """
 
     entry = _entry_for(
         request,
@@ -552,13 +625,41 @@ async def chat_with_entry(
             for msg in chat_request.conversation_history
         ]
 
+    prompt_body = SystemPromptService(db).get_prompt("chat")
+
+    if "text/event-stream" in request.headers.get("accept", ""):
+        # The database session closes before the stream runs: keep only what
+        # the prompts read.
+        snapshot = SimpleNamespace(
+            id=entry.id,
+            title=entry.title,
+            transcript=entry.transcript,
+            speakers=entry.speakers,
+            additional_context=entry.additional_context,
+        )
+        return StreamingResponse(
+            _chat_events(
+                chat_service,
+                snapshot,
+                chat_request.message,
+                conversation_history,
+                prompt_body,
+            ),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                # nginx (ui/nginx.conf) must pass each event on at once
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     try:
         # Generate response
         response_message = await chat_service.chat_with_entry(
             entry=entry,
             user_message=chat_request.message,
             conversation_history=conversation_history,
-            system_prompt=SystemPromptService(db).render_prompt("chat", entry),
+            prompt_body=prompt_body,
         )
 
         return ChatResponse(
@@ -766,7 +867,7 @@ async def generate_entry_summary(
         # Generate summary
         summary = await chat_service.generate_summary(
             entry,
-            system_prompt=SystemPromptService(db).render_prompt("summary", entry),
+            prompt_body=SystemPromptService(db).get_prompt("summary"),
         )
 
         # Update entry with summary

@@ -82,6 +82,14 @@ def ensure_entry_schema() -> None:
         if column not in columns:
             statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} {ddl}"))
 
+    if "summary_pending" not in columns:
+        statements.append(
+            text(
+                "ALTER TABLE entries ADD COLUMN summary_pending BOOLEAN NOT NULL "
+                "DEFAULT false",
+            ),
+        )
+
     if "upload_sessions" in inspector.get_table_names():
         session_columns = {
             column["name"] for column in inspector.get_columns("upload_sessions")
