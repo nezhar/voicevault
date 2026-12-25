@@ -1,22 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
 import { Mic, Brain, Zap, LogOut, Plus, Settings, Menu } from 'lucide-react';
 
-import { EntryForm } from './components/EntryForm';
 import { EntryList } from './components/EntryList';
-import { ChatInterface } from './components/ChatInterface';
-import { EntryMetadataModal } from './components/EntryMetadataModal';
-import { TranscriptTimestampModal } from './components/TranscriptTimestampModal';
-import { MoveToProjectModal } from './components/MoveToProjectModal';
 import { Login } from './components/Login';
-import { SettingsModal } from './components/SettingsModal';
 import { SearchBar } from './components/SearchBar';
 import { Sidebar } from './components/Sidebar';
-import { CreateProjectModal } from './components/CreateProjectModal';
-import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import { ProjectAccessRequest } from './components/ProjectAccessRequest';
-import { AdminDashboard } from './components/AdminDashboard';
-import { PersonalAccessTokenManager } from './components/PersonalAccessTokenManager';
-import { OAuthConsent } from './components/OAuthConsent';
 import { entryApi, projectApi } from './services/api';
 import { useAuth } from './context/AuthContext';
 import { can, canAnywhere } from './utils/capabilities';
@@ -30,6 +19,72 @@ import {
   SystemPrompt,
 } from './types';
 import 'highlight.js/styles/github.css';
+
+// Dialogs and the less used pages load on first use, which keeps the first download
+// small on mobile connections; the markdown renderer only comes with chat and templates.
+const EntryForm = lazy(() =>
+  import('./components/EntryForm').then((module) => ({ default: module.EntryForm })),
+);
+const ChatInterface = lazy(() =>
+  import('./components/ChatInterface').then((module) => ({ default: module.ChatInterface })),
+);
+const EntryMetadataModal = lazy(() =>
+  import('./components/EntryMetadataModal').then((module) => ({
+    default: module.EntryMetadataModal,
+  })),
+);
+const TranscriptTimestampModal = lazy(() =>
+  import('./components/TranscriptTimestampModal').then((module) => ({
+    default: module.TranscriptTimestampModal,
+  })),
+);
+const MoveToProjectModal = lazy(() =>
+  import('./components/MoveToProjectModal').then((module) => ({
+    default: module.MoveToProjectModal,
+  })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((module) => ({ default: module.SettingsModal })),
+);
+const CreateProjectModal = lazy(() =>
+  import('./components/CreateProjectModal').then((module) => ({
+    default: module.CreateProjectModal,
+  })),
+);
+const ProjectSettingsModal = lazy(() =>
+  import('./components/ProjectSettingsModal').then((module) => ({
+    default: module.ProjectSettingsModal,
+  })),
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((module) => ({ default: module.AdminDashboard })),
+);
+const PersonalAccessTokenManager = lazy(() =>
+  import('./components/PersonalAccessTokenManager').then((module) => ({
+    default: module.PersonalAccessTokenManager,
+  })),
+);
+const OAuthConsent = lazy(() =>
+  import('./components/OAuthConsent').then((module) => ({ default: module.OAuthConsent })),
+);
+
+const ModalLoadingFallback = () => (
+  <div
+    className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+    role="status"
+  >
+    <div className="rounded-lg bg-white px-4 py-3 text-sm font-medium text-gray-600 shadow-lg">
+      Loading...
+    </div>
+  </div>
+);
+
+const PageLoadingFallback = () => (
+  <div className="py-12 text-center" role="status">
+    <div className="mx-auto h-8 w-8 animate-spin rounded-full border-b-2 border-primary-600"></div>
+    <p className="mt-2 text-gray-500">Loading...</p>
+  </div>
+);
 
 type EntryFilter = 'active' | 'archived';
 
@@ -370,28 +425,35 @@ function App() {
   }
 
   if (view.kind === 'oauth-consent') {
-    return <OAuthConsent />;
+    return (
+      <Suspense fallback={<PageLoadingFallback />}>
+        <OAuthConsent />
+      </Suspense>
+    );
   }
 
   return (
     <div className="min-h-screen bg-gray-50">
       <header className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center space-x-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex h-16 items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center space-x-2 sm:space-x-3">
               <button
                 onClick={() => setIsSidebarOpen((open) => !open)}
-                className="md:hidden rounded-md p-2 text-gray-600 hover:bg-gray-100 hover:text-gray-900"
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-gray-900 md:hidden"
                 aria-label="Toggle sidebar"
+                aria-expanded={isSidebarOpen}
               >
                 <Menu className="h-5 w-5" />
               </button>
-              <div className="flex items-center justify-center w-10 h-10 bg-primary-600 rounded-lg">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-600">
                 <Mic className="h-6 w-6 text-white" />
               </div>
-              <div>
-                <h1 className="text-xl font-bold text-gray-900">VoiceVault</h1>
-                <p className="text-sm text-gray-500">Enterprise Voice Intelligence</p>
+              <div className="min-w-0">
+                <h1 className="truncate text-lg font-bold text-gray-900 sm:text-xl">VoiceVault</h1>
+                <p className="truncate text-xs text-gray-500 sm:text-sm">
+                  Enterprise Voice Intelligence
+                </p>
               </div>
             </div>
 
@@ -420,11 +482,29 @@ function App() {
                 </>
               )}
             </div>
+
+            {mode !== 'none' && (
+              <button
+                onClick={handleLogout}
+                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 md:hidden"
+                title="Logout"
+                aria-label="Logout"
+              >
+                <LogOut className="h-5 w-5" />
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       <div className="flex">
+        {isSidebarOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/30 md:hidden"
+            onClick={() => setIsSidebarOpen(false)}
+            aria-hidden="true"
+          />
+        )}
         <aside
           className={`${
             isSidebarOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
@@ -444,30 +524,35 @@ function App() {
             onOpenSettings={(project) => setSettingsProject(project)}
           />
         </aside>
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-8">
+        {/* min-w-0 lets wide tables scroll inside main instead of widening the page */}
+        <main className="min-w-0 flex-1 px-3 pb-24 pt-4 sm:px-6 sm:py-6 lg:px-8 lg:py-8">
           {view.kind === 'tokens' && user ? (
-            <PersonalAccessTokenManager
-              currentUser={user}
-              isAdmin={canSeeAdmin}
-              mcpEnabled={mcpEnabled}
-            />
+            <Suspense fallback={<PageLoadingFallback />}>
+              <PersonalAccessTokenManager
+                currentUser={user}
+                isAdmin={canSeeAdmin}
+                mcpEnabled={mcpEnabled}
+              />
+            </Suspense>
           ) : view.kind === 'admin' ? (
-            <AdminDashboard />
+            <Suspense fallback={<PageLoadingFallback />}>
+              <AdminDashboard />
+            </Suspense>
           ) : isForeignProject && view.kind === 'project' ? (
             <ProjectAccessRequest
               projectId={view.projectId}
               onAccessGranted={handleAccessGranted}
             />
           ) : (
-            <div className="space-y-8">
+            <div className="space-y-5 sm:space-y-8">
               <div className="flex flex-col gap-3 md:flex-row md:items-center">
                 <div className="flex-1">
                   <SearchBar value={searchQuery} onChange={handleSearchChange} />
                 </div>
-                <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1">
+                <div className="grid grid-cols-2 rounded-lg border border-gray-200 bg-white p-1 md:inline-flex">
                   <button
                     onClick={() => handleFilterChange('active')}
-                    className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                    className={`min-h-11 px-3 py-2 rounded-md text-sm font-medium transition-colors md:min-h-0 ${
                       !isArchivedView
                         ? 'bg-gray-900 text-white'
                         : 'text-gray-600 hover:text-gray-900'
@@ -477,7 +562,7 @@ function App() {
                   </button>
                   <button
                     onClick={() => handleFilterChange('archived')}
-                    className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                    className={`min-h-11 px-3 py-2 rounded-md text-sm font-medium transition-colors md:min-h-0 ${
                       isArchivedView
                         ? 'bg-gray-900 text-white'
                         : 'text-gray-600 hover:text-gray-900'
@@ -489,7 +574,7 @@ function App() {
                 {canAddEntries && (
                   <button
                     onClick={() => setIsAddEntryOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 font-medium text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2"
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 font-medium text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 md:min-h-0"
                     aria-label="Add new entry"
                   >
                     <Plus className="h-4 w-4" />
@@ -528,84 +613,73 @@ function App() {
         </main>
       </div>
 
-      {isCreateProjectOpen && (
-        <CreateProjectModal
-          isOpen={isCreateProjectOpen}
-          onClose={() => setIsCreateProjectOpen(false)}
-          onCreated={(project) => {
-            setProjects((prev) => [...prev, project].sort((a, b) => a.name.localeCompare(b.name)));
-            navigate({ kind: 'project', projectId: project.id });
-          }}
-        />
-      )}
-
-      {settingsProject && (
-        <ProjectSettingsModal
-          project={settingsProject}
-          isOpen={!!settingsProject}
-          onClose={() => setSettingsProject(null)}
-          onChanged={fetchProjects}
-          onDeletedOrLeft={() => {
-            setSettingsProject(null);
-            navigate({ kind: 'all' });
-            fetchProjects();
-          }}
-        />
-      )}
-
-      {isAddEntryOpen && (
-        <EntryForm
-          projects={projects}
-          initialProjectId={view.kind === 'project' ? view.projectId : undefined}
-          onEntryCreated={handleEntryCreated}
-          onClose={() => setIsAddEntryOpen(false)}
-        />
-      )}
-
-      {selectedEntry && <ChatInterface entry={selectedEntry} onClose={handleCloseChat} />}
-
-      {metadataEntry && (
-        <EntryMetadataModal
-          entry={metadataEntry}
-          isOpen={!!metadataEntry}
-          onClose={() => setMetadataEntry(null)}
-          onSaved={handleMetadataSaved}
-        />
-      )}
-
-      {timestampEntry && (
-        <TranscriptTimestampModal
-          entry={timestampEntry}
-          isOpen={!!timestampEntry}
-          onClose={() => setTimestampEntry(null)}
-        />
-      )}
-
-      {movingEntry && (
-        <MoveToProjectModal
-          entry={movingEntry}
-          projects={projects}
-          isOpen={!!movingEntry}
-          onClose={() => setMovingEntry(null)}
-          onMove={handleMoveToProject}
-        />
-      )}
-
-      {isAdmin && (
-        <>
-          <button
-            onClick={() => setIsTemplateManagerOpen(true)}
-            className="fixed z-30 inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-700 shadow-lg transition-colors hover:bg-gray-50"
-            style={{
-              left: 'max(1rem, env(safe-area-inset-left))',
-              bottom: 'max(1rem, env(safe-area-inset-bottom))',
+      <Suspense fallback={<ModalLoadingFallback />}>
+        {isCreateProjectOpen && (
+          <CreateProjectModal
+            isOpen={isCreateProjectOpen}
+            onClose={() => setIsCreateProjectOpen(false)}
+            onCreated={(project) => {
+              setProjects((prev) =>
+                [...prev, project].sort((a, b) => a.name.localeCompare(b.name)),
+              );
+              navigate({ kind: 'project', projectId: project.id });
             }}
-            aria-label="Open settings"
-          >
-            <Settings className="h-4 w-4" />
-            <span>Settings</span>
-          </button>
+          />
+        )}
 
+        {settingsProject && (
+          <ProjectSettingsModal
+            project={settingsProject}
+            isOpen={!!settingsProject}
+            onClose={() => setSettingsProject(null)}
+            onChanged={fetchProjects}
+            onDeletedOrLeft={() => {
+              setSettingsProject(null);
+              navigate({ kind: 'all' });
+              fetchProjects();
+            }}
+          />
+        )}
+
+        {isAddEntryOpen && (
+          <EntryForm
+            projects={projects}
+            initialProjectId={view.kind === 'project' ? view.projectId : undefined}
+            onEntryCreated={handleEntryCreated}
+            onClose={() => setIsAddEntryOpen(false)}
+          />
+        )}
+
+        {selectedEntry && <ChatInterface entry={selectedEntry} onClose={handleCloseChat} />}
+
+        {metadataEntry && (
+          <EntryMetadataModal
+            entry={metadataEntry}
+            isOpen={!!metadataEntry}
+            onClose={() => setMetadataEntry(null)}
+            onSaved={handleMetadataSaved}
+          />
+        )}
+
+        {timestampEntry && (
+          <TranscriptTimestampModal
+            entry={timestampEntry}
+            isOpen={!!timestampEntry}
+            onClose={() => setTimestampEntry(null)}
+          />
+        )}
+
+        {movingEntry && (
+          <MoveToProjectModal
+            entry={movingEntry}
+            projects={projects}
+            isOpen={!!movingEntry}
+            onClose={() => setMovingEntry(null)}
+            onMove={handleMoveToProject}
+          />
+        )}
+
+        {isAdmin && isTemplateManagerOpen && (
           <SettingsModal
             templates={promptTemplates}
             isOpen={isTemplateManagerOpen}
@@ -621,7 +695,22 @@ function App() {
             onUpdateSystemPrompt={handleUpdateSystemPrompt}
             onResetSystemPrompt={handleResetSystemPrompt}
           />
-        </>
+        )}
+      </Suspense>
+
+      {isAdmin && (
+        <button
+          onClick={() => setIsTemplateManagerOpen(true)}
+          className="fixed z-30 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-3 text-sm font-medium text-gray-700 shadow-lg transition-colors hover:bg-gray-50 sm:px-4"
+          style={{
+            left: 'max(1rem, env(safe-area-inset-left))',
+            bottom: 'max(1rem, env(safe-area-inset-bottom))',
+          }}
+          aria-label="Open settings"
+        >
+          <Settings className="h-4 w-4" />
+          <span className="hidden sm:inline">Settings</span>
+        </button>
       )}
     </div>
   );
