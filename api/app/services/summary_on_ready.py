@@ -42,26 +42,39 @@ def _claim(db) -> tuple[SimpleNamespace | None, str | None]:
         .all()
     )
     for (entry_id,) in candidates:
-        claimed = db.execute(
-            update(Entry)
-            .where(Entry.id == entry_id, Entry.summary_pending.is_(True))
-            .values(summary_pending=False),
-        ).rowcount
-        db.commit()
-        if not claimed:
-            continue  # another replica took it
-        entry = db.get(Entry, entry_id)
-        if entry is None or not entry.transcript:
-            continue
-        snapshot = SimpleNamespace(
-            id=entry.id,
-            title=entry.title,
-            transcript=entry.transcript,
-            speakers=entry.speakers,
-            additional_context=entry.additional_context,
-        )
-        return snapshot, SystemPromptService(db).get_prompt("summary")
+        entry = _take(db, entry_id)
+        if entry is not None:
+            return entry, SystemPromptService(db).get_prompt("summary")
     return None, None
+
+
+def _take(db, entry_id) -> SimpleNamespace | None:
+    """Clear the flag of an entry that is still pending and ready; a snapshot of it."""
+
+    claimed = db.execute(
+        update(Entry)
+        .where(
+            Entry.id == entry_id,
+            Entry.summary_pending.is_(True),
+            # A retranscription queued since the candidates were read has
+            # flagged the entry again: that flag belongs to the coming transcript.
+            Entry.status.in_(DONE),
+        )
+        .values(summary_pending=False),
+    ).rowcount
+    db.commit()
+    if not claimed:
+        return None  # another replica took it, or it is being retranscribed
+    entry = db.get(Entry, entry_id)
+    if entry is None or not entry.transcript:
+        return None
+    return SimpleNamespace(
+        id=entry.id,
+        title=entry.title,
+        transcript=entry.transcript,
+        speakers=entry.speakers,
+        additional_context=entry.additional_context,
+    )
 
 
 async def summarize_next() -> bool:

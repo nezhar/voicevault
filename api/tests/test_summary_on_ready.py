@@ -137,6 +137,14 @@ class SummaryOnReadyTests(IsolatedAsyncioTestCase):
         self.assertEqual(entry.transcript, "New talk.")
         self.assertEqual(self.stored(entry_id), ("Summary.", False))
 
+    async def test_an_entry_retranscribed_after_it_was_listed_keeps_its_flag(self):
+        entry_id = self.create()
+        with patch.object(settings, "summary_on_ready", True), self.session() as db:
+            EntryService(db).requeue_for_transcription(entry_id)
+        with self.session() as db:
+            self.assertIsNone(summary_on_ready._take(db, entry_id))
+        self.assertEqual(self.stored(entry_id), (None, True))
+
     async def test_retranscribing_follows_the_current_setting(self):
         entry_id = self.create(on=False)
         for on in (True, False):
