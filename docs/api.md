@@ -215,7 +215,10 @@ never changes the entry.
 loopback, private, link-local (including cloud metadata endpoints) and other
 non-public addresses are refused, and the worker logs a warning instead. Set
 `CALLBACK_ALLOW_PRIVATE_NETWORKS=true` when your receivers run on your own network
-(see [configuration](configuration.md#processing)).
+(see [configuration](configuration.md#processing)). While the check is on, the worker
+connects to the address it checked and ignores `HTTP_PROXY` and `HTTPS_PROXY`: a proxy
+would open its own connection to an address nobody checked. With the setting on, the
+proxy variables apply as usual.
 
 ---
 

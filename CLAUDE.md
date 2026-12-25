@@ -445,7 +445,7 @@ never returned). The worker's `EntryService` hands an entry that becomes READY o
 Standard Webhooks headers (`webhook-id`, `webhook-timestamp`, `webhook-signature` with the secret),
 no redirects, retries after 10 s / 1 min / 5 min (network errors, 5xx, 408/425/429), in memory only.
 Unless `CALLBACK_ALLOW_PRIVATE_NETWORKS=true`, every resolved address must be public and the request
-goes to the checked IP (original Host header and TLS name). Docs: `docs/api.md#processing-callbacks`
+goes to the checked IP (original Host header and TLS name), bypassing `HTTP(S)_PROXY`. Docs: `docs/api.md#processing-callbacks`
 
 ### Chat & Analysis
 - `POST /api/entries/{id}/chat` - Chat with transcript (JSON: `{"message": "..."}`)

@@ -237,6 +237,11 @@ class CallbackDispatcher:
             transport=self._transport,
             timeout=TIMEOUT_SECONDS,
             follow_redirects=False,
+            # A proxy (HTTP_PROXY/HTTPS_PROXY) would open its own connection to
+            # an address this worker never checked, and for a pinned https URL
+            # it would use the IP as the TLS name. Only bypass it when no check
+            # applies.
+            trust_env=settings.callback_allow_private_networks,
         ) as client:
             async with client.stream(
                 "POST",

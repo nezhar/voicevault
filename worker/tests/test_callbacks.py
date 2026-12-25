@@ -251,6 +251,29 @@ class DeliveryTests(IsolatedAsyncioTestCase):
         self.assertEqual(resolver.calls, [])
         self.assertEqual(str(receiver.requests[0].url), "http://receiver:9000/hook")
 
+    async def test_proxy_settings_apply_only_without_the_address_check(self):
+        clients = []
+        real_client = httpx.AsyncClient
+
+        def client(**kwargs):
+            clients.append(kwargs["trust_env"])
+            return real_client(**kwargs)
+
+        for allowed in (False, True):
+            with (
+                self.subTest(allowed=allowed),
+                patch.object(settings, "callback_allow_private_networks", allowed),
+                patch("app.services.callback_service.httpx.AsyncClient", client),
+            ):
+                await dispatcher(Receiver(200)).deliver(
+                    "https://hooks.example.com/vv",
+                    None,
+                    {},
+                    ENTRY_ID,
+                )
+        # Checked (pinned) requests never go through HTTP(S)_PROXY.
+        self.assertEqual(clients, [False, True])
+
     async def test_public_ip_literal_is_used_as_is(self):
         receiver, resolver = Receiver(200), Resolver()
         await dispatcher(receiver, resolver).deliver(
