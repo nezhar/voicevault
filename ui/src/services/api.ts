@@ -7,6 +7,8 @@ import {
   EntryMetadataUpdate,
   ChatRequest,
   ChatResponse,
+  ChatProgress,
+  ChatStreamEvent,
   SummaryResponse,
   PromptTemplate,
   PromptTemplateCreate,
@@ -63,20 +65,64 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+const signOutOnUnauthorized = (url: string) => {
+  if (!url.includes('/auth/login') && !url.includes('/auth/me')) {
+    localStorage.removeItem('auth_token');
+    window.dispatchEvent(new Event('voicevault:unauthorized'));
+  }
+};
+
 // Add response interceptor to handle auth errors
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      const url = error.config?.url ?? '';
-      if (!url.includes('/auth/login') && !url.includes('/auth/me')) {
-        localStorage.removeItem('auth_token');
-        window.dispatchEvent(new Event('voicevault:unauthorized'));
-      }
+      signOutOnUnauthorized(error.config?.url ?? '');
     }
     return Promise.reject(error);
   },
 );
+
+// Reads `data: {json}` server-sent events until the answer or an error.
+// fetch, not axios: axios only hands over the body once it is complete.
+const readChatStream = async (
+  response: Response,
+  onProgress: (progress: ChatProgress) => void,
+): Promise<ChatResponse> => {
+  if (!response.body) {
+    throw new Error('Chat stream has no body');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    let end;
+    while ((end = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const data = block
+        .split('\n')
+        .filter((line) => line.startsWith('data: '))
+        .map((line) => line.slice(6))
+        .join('\n');
+      if (!data) continue; // keep-alive comment
+      const event = JSON.parse(data) as ChatStreamEvent;
+      if (event.type === 'progress') {
+        onProgress(event);
+      } else if (event.type === 'answer') {
+        reader.cancel().catch(() => undefined);
+        return { message: event.message, timestamp: event.timestamp };
+      } else {
+        throw new Error(event.detail);
+      }
+    }
+    if (done) {
+      throw new Error('Chat stream ended without an answer');
+    }
+  }
+};
 
 export const entryApi = {
   // Get all entries
@@ -206,10 +252,41 @@ export const entryApi = {
     return response.data;
   },
 
-  // Chat with entry
-  chatWithEntry: async (id: string, data: ChatRequest): Promise<ChatResponse> => {
-    const response = await api.post(`/entries/${id}/chat`, data);
-    return response.data;
+  // Chat with entry; onProgress follows a long transcript being read section by section
+  chatWithEntry: async (
+    id: string,
+    data: ChatRequest,
+    onProgress: (progress: ChatProgress) => void = () => undefined,
+    signal?: AbortSignal,
+  ): Promise<ChatResponse> => {
+    const url = `/api/entries/${id}/chat`;
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+    };
+    const token = localStorage.getItem('auth_token');
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    const response = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(data),
+      signal,
+    });
+    if (response.status === 401) {
+      signOutOnUnauthorized(url);
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const detail = typeof body?.detail === 'string' ? body.detail : null;
+      throw new Error(detail ?? `Chat failed with HTTP ${response.status}`);
+    }
+    if (!response.headers.get('content-type')?.includes('text/event-stream')) {
+      return response.json();
+    }
+    return readChatStream(response, onProgress);
   },
 
   // Generate summary

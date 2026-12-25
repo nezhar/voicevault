@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, X, FileText, AlertCircle, Eye, EyeOff, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import { Entry, ChatMessage, PromptTemplate } from '../types';
+import { Entry, ChatMessage, ChatProgress, PromptTemplate } from '../types';
 import { entryApi } from '../services/api';
 import { PromptTemplatePreviewModal } from './PromptTemplatePreviewModal';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
@@ -26,6 +26,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [progress, setProgress] = useState<ChatProgress | null>(null);
+  // Only a long transcript is read in sections; then "writing" is worth saying.
+  const [readSections, setReadSections] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [promptTemplates, setPromptTemplates] = useState<PromptTemplate[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
@@ -35,6 +38,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  // Closing the chat cancels a pending answer, and with it the LLM calls left.
+  const pendingChat = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingChat.current?.abort(), []);
 
   // Check if entry is ready for chat
   const isEntryReady = entry.status === 'READY' && entry.transcript;
@@ -125,10 +131,20 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         timestamp: msg.timestamp.toISOString(),
       }));
 
-      const response = await entryApi.chatWithEntry(entry.id, {
-        message: userMessage.content,
-        conversation_history: conversationHistory,
-      });
+      const controller = new AbortController();
+      pendingChat.current = controller;
+      const response = await entryApi.chatWithEntry(
+        entry.id,
+        {
+          message: userMessage.content,
+          conversation_history: conversationHistory,
+        },
+        (update) => {
+          if (update.stage === 'map') setReadSections(true);
+          setProgress(update);
+        },
+        controller.signal,
+      );
 
       const assistantMessage: Message = {
         id: (Date.now() + 1).toString(),
@@ -139,6 +155,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
 
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (chatError) {
+      if (chatError instanceof DOMException && chatError.name === 'AbortError') return;
       console.error('Chat error:', chatError);
       setError('Failed to get response. Please try again.');
 
@@ -151,7 +168,10 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
       };
       setMessages((prev) => [...prev, errorMessage]);
     } finally {
+      pendingChat.current = null;
       setIsLoading(false);
+      setProgress(null);
+      setReadSections(false);
     }
   };
 
@@ -426,12 +446,22 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
 
               {isLoading && (
                 <div className="flex justify-start">
-                  <div className="bg-gray-100 rounded-lg px-4 py-2">
+                  <div className="bg-gray-100 rounded-lg px-4 py-2 flex items-center gap-3">
                     <div className="flex space-x-1">
                       <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
                       <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100" />
                       <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200" />
                     </div>
+                    {progress?.stage === 'map' && (
+                      <span className="text-xs text-gray-500" role="status">
+                        Reading the transcript: section {progress.done} of {progress.total}
+                      </span>
+                    )}
+                    {progress?.stage === 'reduce' && readSections && (
+                      <span className="text-xs text-gray-500" role="status">
+                        Writing the answer…
+                      </span>
+                    )}
                   </div>
                 </div>
               )}

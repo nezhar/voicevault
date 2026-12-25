@@ -91,6 +91,17 @@ export interface ChatResponse {
   timestamp: string;
 }
 
+// Progress of a chat answered from a long transcript: sections read so far,
+// then the answer being written.
+export type ChatProgress =
+  | { type: 'progress'; stage: 'map'; done: number; total: number }
+  | { type: 'progress'; stage: 'reduce' };
+
+export type ChatStreamEvent =
+  | ChatProgress
+  | ({ type: 'answer' } & ChatResponse)
+  | { type: 'error'; detail: string };
+
 export interface SummaryResponse {
   summary: string;
   timestamp: string;
