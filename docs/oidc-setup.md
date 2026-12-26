@@ -213,19 +213,19 @@ the compose-internal name `http://keycloak:8080`.
 
 A quick manual walkthrough that covers login, Projects, and role gating:
 
-1. Log in as `alice@example.com` / `alice` — the header shows the display name
-   and a Logout button.
-2. Create a project via the sidebar's *New Project*, then add an entry with the
+1. Log in as `alice@example.com` / `alice` — the header shows the display name;
+   its menu holds *Log out*.
+2. Create a project via the sidebar's *New project*, then add an entry with the
    project selected in the add dialog (or create it private and move it later
-   via the card's *Move to project* button — the folder icon in the action
-   rail). The entry card shows a project badge.
+   with *Move to project* in the card's **⋯** menu). The entry card shows a
+   project badge.
 3. Create a second user in the Keycloak admin console (step 4 above), then log
    in as that user once **in a private browser window** — members can only be
    added after their first login, because that is when the user is provisioned.
 4. As Alice, open the project's settings (gear icon in the sidebar) and add the
    second user by email as **viewer**: in their window they see the shared
-   entry but get no edit/archive/delete buttons. Change their role to
-   **editor** and the edit/archive buttons appear — delete stays reserved for
+   entry but the card's menu offers no edit, archive or delete. Change their
+   role to **editor** and edit and archive appear — delete stays reserved for
    the entry owner.
 5. Worth poking at: cancel the login at the Keycloak screen (you land back on
    the login page with a friendly message and only `auth_error=<code>` in the

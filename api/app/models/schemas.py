@@ -259,6 +259,9 @@ class EntryResponse(BaseModel):
     speakers: str | None = None
     additional_context: str | None = None
     language: str | None = None
+    # Audio length from the transcript's timestamps; NULL until transcribed, and for
+    # pasted transcripts.
+    duration_seconds: float | None = None
     # Requested (NULL: the server default) and actual ASR model, and the LLM
     # model of the stored summary.
     asr_model: str | None = None

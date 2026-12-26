@@ -43,7 +43,11 @@ const member: User = {
 
 const admin: User = { ...member, id: 'u2', email: 'ada@corp.com', is_admin: true };
 
-const settingsButton = () => screen.queryByRole('button', { name: 'Open settings' });
+// Opens the account menu in the header and finds its Settings item.
+const settingsButton = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^Account/ }));
+  return screen.queryByRole('menuitem', { name: 'Settings' });
+};
 
 describe('App settings for prompt templates and system prompts', () => {
   beforeEach(() => {

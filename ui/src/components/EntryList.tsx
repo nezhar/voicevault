@@ -1,14 +1,21 @@
 import React from 'react';
+import { Archive, Mic, Plus, RefreshCw, SearchX } from 'lucide-react';
 import { EntryCard, OpenEntryOptions } from './EntryCard';
 import { Entry, Project } from '../types';
-import { Loader2 } from 'lucide-react';
+import { Button, IconButton } from './ui/Button';
+import { EmptyState } from './ui/EmptyState';
+import { Skeleton } from './ui/Skeleton';
 
 interface EntryListProps {
+  /** The list's name: "All entries", "My entries" or the project's. */
+  title: string;
   entries: Entry[];
   total: number;
   hasMore: boolean;
+  loading: boolean;
   isLoadingMore: boolean;
   isArchivedView: boolean;
+  onShowArchived: (archived: boolean) => void;
   projects: Project[];
   currentUserId?: string;
   onRefresh: () => void;
@@ -18,15 +25,40 @@ interface EntryListProps {
   onEditMetadata: (entry: Entry) => void;
   onMoveEntry: (entry: Entry) => void;
   onLoadMore: () => void;
-  isSearching?: boolean;
+  searchQuery?: string;
+  onClearSearch?: () => void;
+  /** Offered in an empty list, to users who may add entries. */
+  onAdd?: () => void;
 }
 
+const SKELETON_CARDS = 6;
+
+const CardSkeleton = () => (
+  <div className="flex flex-col gap-3 rounded-card border border-gray-200 bg-white p-4">
+    <Skeleton className="h-5 w-3/4" />
+    <Skeleton className="h-3 w-1/3" />
+    <div className="space-y-2 pt-1">
+      <Skeleton className="h-3 w-full" />
+      <Skeleton className="h-3 w-5/6" />
+    </div>
+    <Skeleton className="mt-2 h-3 w-1/4 self-end" />
+  </div>
+);
+
+const toggleClass = (active: boolean) =>
+  `min-h-10 rounded-md px-3 text-sm font-medium transition-colors sm:min-h-8 ${
+    active ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900'
+  }`;
+
 export const EntryList: React.FC<EntryListProps> = ({
+  title,
   entries,
   total,
   hasMore,
+  loading,
   isLoadingMore,
   isArchivedView,
+  onShowArchived,
   projects,
   currentUserId,
   onRefresh,
@@ -36,84 +68,129 @@ export const EntryList: React.FC<EntryListProps> = ({
   onEditMetadata,
   onMoveEntry,
   onLoadMore,
-  isSearching = false,
+  searchQuery = '',
+  onClearSearch,
+  onAdd,
 }) => {
-  if (entries.length === 0) {
-    return (
-      <div className="text-center py-12">
-        <div className="text-gray-500 text-lg mb-2">
-          {isSearching
-            ? 'No results found'
-            : isArchivedView
-              ? 'No archived entries'
-              : 'No entries yet'}
-        </div>
-        <div className="text-gray-400 text-sm">
-          {isSearching
-            ? 'Try a different search term'
-            : isArchivedView
-              ? 'Archive ready entries to find them here'
-              : 'Use Add to create your first entry'}
-        </div>
-      </div>
-    );
-  }
+  const noun = searchQuery
+    ? total === 1
+      ? 'result'
+      : 'results'
+    : `${isArchivedView ? 'archived ' : ''}${total === 1 ? 'entry' : 'entries'}`;
+  const count = `${entries.length < total ? `Showing ${entries.length} of ${total}` : total} ${noun}${
+    searchQuery ? ` for “${searchQuery}”` : ''
+  }`;
+
+  const empty = searchQuery ? (
+    <EmptyState
+      icon={SearchX}
+      title="No results"
+      description={
+        <>
+          Nothing {isArchivedView ? 'archived ' : ''}matches “{searchQuery}”. Try another word.
+        </>
+      }
+      action={
+        onClearSearch && (
+          <Button size="sm" onClick={onClearSearch}>
+            Clear search
+          </Button>
+        )
+      }
+    />
+  ) : isArchivedView ? (
+    <EmptyState
+      icon={Archive}
+      title="No archived entries"
+      description="Archive a finished entry to keep it out of the list. It stays searchable here."
+    />
+  ) : (
+    <EmptyState
+      icon={Mic}
+      title="No entries yet"
+      description="Upload a recording, import a link or paste a transcript to get started."
+      action={
+        onAdd && (
+          <Button variant="primary" icon={Plus} onClick={onAdd}>
+            New entry
+          </Button>
+        )
+      }
+    />
+  );
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+    <section className="space-y-4" aria-labelledby="entry-list-title">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-xl font-semibold text-gray-900">
-            {isArchivedView ? 'Archived Entries' : 'Your Entries'}
+          <h2 id="entry-list-title" className="truncate text-xl font-semibold text-gray-900">
+            {title}
           </h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Showing {entries.length} of {total} {isArchivedView ? 'archived ' : ''}
-            {total === 1 ? 'upload' : 'uploads'}
+          <p className="mt-1 min-h-5 text-sm text-gray-500">
+            {loading || entries.length === 0 ? '' : count}
           </p>
         </div>
-        <button
-          onClick={onRefresh}
-          className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium text-primary-600 hover:bg-primary-50 hover:text-primary-500"
-        >
-          Refresh
-        </button>
-      </div>
-
-      <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {entries.map((entry) => (
-          <EntryCard
-            key={entry.id}
-            entry={entry}
-            projects={projects}
-            currentUserId={currentUserId}
-            onOpen={onOpen}
-            onDelete={onDelete}
-            onToggleArchive={onToggleArchive}
-            onEditMetadata={onEditMetadata}
-            onMoveEntry={onMoveEntry}
-          />
-        ))}
-      </div>
-
-      {/* Load More Button */}
-      {hasMore && (
-        <div className="flex justify-center pt-6">
-          <button
-            onClick={onLoadMore}
-            disabled={isLoadingMore}
-            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-6 py-3 font-medium text-white transition-colors hover:bg-primary-700 disabled:cursor-not-allowed disabled:bg-gray-300 sm:w-auto"
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Show"
+            className="inline-flex rounded-control border border-gray-200 bg-white p-0.5"
           >
-            {isLoadingMore ? (
-              <>
-                <Loader2 className="h-5 w-5 animate-spin" />
-                Loading...
-              </>
-            ) : (
-              'Load More'
-            )}
-          </button>
+            <button
+              type="button"
+              aria-pressed={!isArchivedView}
+              onClick={() => onShowArchived(false)}
+              className={toggleClass(!isArchivedView)}
+            >
+              Active
+            </button>
+            <button
+              type="button"
+              aria-pressed={isArchivedView}
+              onClick={() => onShowArchived(true)}
+              className={toggleClass(isArchivedView)}
+            >
+              Archived
+            </button>
+          </div>
+          <IconButton icon={RefreshCw} label="Refresh" onClick={onRefresh} />
+        </div>
+      </div>
+
+      {loading ? (
+        <div role="status" className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <span className="sr-only">Loading entries…</span>
+          {Array.from({ length: SKELETON_CARDS }, (_, index) => (
+            <CardSkeleton key={index} />
+          ))}
+        </div>
+      ) : entries.length === 0 ? (
+        empty
+      ) : (
+        <div className="grid gap-3 sm:gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {entries.map((entry) => (
+            <EntryCard
+              key={entry.id}
+              entry={entry}
+              projects={projects}
+              currentUserId={currentUserId}
+              onOpen={onOpen}
+              onDelete={onDelete}
+              onToggleArchive={onToggleArchive}
+              onEditMetadata={onEditMetadata}
+              onMoveEntry={onMoveEntry}
+            />
+          ))}
         </div>
       )}
-    </div>
+
+      {!loading && hasMore && (
+        <div className="flex justify-center pt-4">
+          <Button onClick={onLoadMore} loading={isLoadingMore} className="w-full sm:w-auto">
+            {isLoadingMore ? 'Loading…' : 'Load more'}
+          </Button>
+        </div>
+      )}
+    </section>
   );
 };

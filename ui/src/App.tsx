@@ -1,10 +1,8 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
-import { Mic, Brain, Zap, LogOut, Plus, Settings, Menu } from 'lucide-react';
-
+import { AppHeader } from './components/AppHeader';
 import { EntryList } from './components/EntryList';
 import { Login } from './components/Login';
-import { SearchBar } from './components/SearchBar';
 import { Sidebar } from './components/Sidebar';
 import { ProjectAccessRequest } from './components/ProjectAccessRequest';
 import { ToastProvider } from './components/ui/Toast';
@@ -86,8 +84,6 @@ const PageLoadingFallback = () => (
   </div>
 );
 
-type EntryFilter = 'active' | 'archived';
-
 // How long a deleted entry can be brought back before the API call is made.
 const UNDO_DELETE_MS = 6000;
 
@@ -114,8 +110,8 @@ const inTurn = <T,>(turn: { current: Promise<unknown> }, task: () => Promise<T>)
 
 const quoted = (entry: Entry) => <span className="font-medium">“{entry.title}”</span>;
 
-// The entry page's way back names the list it returns to.
-const backLabelFor = (route: ListRoute, projects: Project[]) =>
+// A list's name: the entry page's way back and the list's heading.
+const listTitleFor = (route: ListRoute, projects: Project[]) =>
   route.kind === 'mine'
     ? 'My entries'
     : route.kind === 'project'
@@ -156,8 +152,7 @@ function AppShell() {
   const [isTemplateManagerOpen, setIsTemplateManagerOpen] = useState(false);
   const [metadataEntry, setMetadataEntry] = useState<Entry | null>(null);
   const [movingEntry, setMovingEntry] = useState<Entry | null>(null);
-  const [entryFilter, setEntryFilter] = useState<EntryFilter>('active');
-  const isArchivedView = entryFilter === 'archived';
+  const [isArchivedView, setIsArchivedView] = useState(false);
   // Set by the transcript editor on an entry page: waits for running saves first.
   // Leaving through the app (go) and through Back/Forward (useRoute) both ask it.
   const leaveGuard = useRef<LeaveGuard | null>(null);
@@ -327,6 +322,9 @@ function AppShell() {
       if (page === 1) fetchEntries(1, false);
       return;
     }
+    // Another list or search starts at the top: the search box in the sticky header
+    // may be used far down a long list.
+    window.scrollTo(0, 0);
     setLoading(true);
     setPage(1);
     setAutoRefreshEnabled(!isArchivedView && !searchQuery);
@@ -361,13 +359,24 @@ function AppShell() {
 
   const handleEntryCreated = (newEntry: Entry) => {
     // 'all' and 'mine' always show the creator's new entry; a project view
-    // only does when the entry was created into that project
-    const matchesView = view.kind !== 'project' || newEntry.project_id === view.projectId;
+    // only does when the entry was created into that project. Added from another
+    // page (the header's button is everywhere), it goes into the list kept for the way back.
+    const list = lastListRoute.current;
+    const matchesView = list.kind !== 'project' || newEntry.project_id === list.projectId;
     if (!isArchivedView && matchesView) {
       setEntries((prev) => [newEntry, ...prev]);
       setTotal((prev) => prev + 1);
     }
     setIsAddEntryOpen(false);
+    if (!isListRoute(view)) {
+      toast.show({
+        message: <>Added {quoted(newEntry)}</>,
+        action: {
+          label: 'Open',
+          onAction: () => void go({ kind: 'entry', entryId: newEntry.id }),
+        },
+      });
+    }
   };
 
   // Resolves false when the transcript editor kept the user on the page.
@@ -407,6 +416,9 @@ function AppShell() {
   };
 
   const handleLogout = async () => {
+    // Running transcript saves settle first, and a failed one is not dropped unasked.
+    if (leaveGuard.current && !(await leaveGuard.current())) return;
+    leaveGuard.current = null;
     // Deletions still in their undo window go through before the session ends.
     const pending = [...pendingDeletes.current.values()];
     await Promise.allSettled(pending.map(({ entry }) => commitDelete(entry.id)));
@@ -421,7 +433,7 @@ function AppShell() {
     setSearchQuery('');
     setIsAddEntryOpen(false);
     setIsTemplateManagerOpen(false);
-    setEntryFilter('active');
+    setIsArchivedView(false);
     // Do not leave the next user standing on a project they cannot see.
     navigate({ kind: 'all' });
     setProjectsLoaded(false);
@@ -538,12 +550,19 @@ function AppShell() {
 
   const handleRefresh = reloadFirstPage;
 
-  const handleSearchChange = (query: string) => {
+  // The header's search is on every page: elsewhere it goes back to the list first,
+  // unless the transcript editor keeps the user on the entry page.
+  const handleSearchChange = async (query: string): Promise<boolean> => {
+    if (query === searchQueryRef.current) return true;
+    if (!isListRoute(view)) {
+      if (leaveGuard.current && !(await leaveGuard.current())) return false;
+      // In one render with the new search, so the list loads once, from the top,
+      // instead of first coming back as it was left.
+      navigate(lastListRoute.current);
+      setPage(1);
+    }
     setSearchQuery(query);
-  };
-
-  const handleFilterChange = (filter: EntryFilter) => {
-    setEntryFilter(filter);
+    return true;
   };
 
   const handleEditMetadata = (entry: Entry) => {
@@ -682,68 +701,18 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-gray-50">
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="flex h-16 items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center space-x-2 sm:space-x-3">
-              <button
-                onClick={() => setIsSidebarOpen((open) => !open)}
-                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-600 hover:bg-gray-100 hover:text-gray-900 md:hidden"
-                aria-label="Toggle sidebar"
-                aria-expanded={isSidebarOpen}
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary-600">
-                <Mic className="h-6 w-6 text-white" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="truncate text-lg font-bold text-gray-900 sm:text-xl">VoiceVault</h1>
-                <p className="truncate text-xs text-gray-500 sm:text-sm">
-                  Enterprise Voice Intelligence
-                </p>
-              </div>
-            </div>
-
-            <div className="hidden md:flex items-center space-x-6 text-sm text-gray-600">
-              <div className="flex items-center space-x-2">
-                <Brain className="h-4 w-4 text-primary-600" />
-                <span>AI-Powered Analysis</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Zap className="h-4 w-4 text-primary-600" />
-                <span>Real-time Processing</span>
-              </div>
-              {mode !== 'none' && (
-                <>
-                  {user?.display_name && (
-                    <span className="font-medium text-gray-900">{user.display_name}</span>
-                  )}
-                  <button
-                    onClick={handleLogout}
-                    className="flex items-center space-x-2 text-gray-600 transition-colors hover:text-gray-900"
-                    title="Logout"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    <span>Logout</span>
-                  </button>
-                </>
-              )}
-            </div>
-
-            {mode !== 'none' && (
-              <button
-                onClick={handleLogout}
-                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 md:hidden"
-                title="Logout"
-                aria-label="Logout"
-              >
-                <LogOut className="h-5 w-5" />
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        user={user}
+        isSidebarOpen={isSidebarOpen}
+        onToggleSidebar={() => setIsSidebarOpen((open) => !open)}
+        searchQuery={searchQuery}
+        onSearchChange={handleSearchChange}
+        onAdd={canAddEntries ? () => setIsAddEntryOpen(true) : undefined}
+        onOpenTokens={() => void go({ kind: 'tokens' })}
+        onOpenAdmin={canSeeAdmin ? () => void go({ kind: 'admin' }) : undefined}
+        onOpenSettings={isAdmin ? () => setIsTemplateManagerOpen(true) : undefined}
+        onLogout={mode !== 'none' ? () => void handleLogout() : undefined}
+      />
 
       <div className="flex">
         {isSidebarOpen && (
@@ -756,12 +725,11 @@ function AppShell() {
         <aside
           className={`${
             isSidebarOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
-          } md:static md:flex`}
+          } md:sticky md:top-16 md:z-auto md:flex md:h-[calc(100dvh-4rem)]`}
         >
           <Sidebar
             view={view}
             projects={projects}
-            isAdmin={canSeeAdmin}
             canCreateProject={can(user, 'projects.create')}
             onSelectView={(nextView) => {
               setIsSidebarOpen(false);
@@ -796,7 +764,7 @@ function AppShell() {
                 editTranscript={view.editTranscript}
                 projects={projects}
                 currentUserId={user?.id}
-                backLabel={backLabelFor(lastListRoute.current, projects)}
+                backLabel={listTitleFor(lastListRoute.current, projects)}
                 onBack={() => void go(lastListRoute.current)}
                 onDelete={handleDeleteFromPage}
                 onEntryChanged={handleEntryChanged}
@@ -809,70 +777,28 @@ function AppShell() {
               onAccessGranted={handleAccessGranted}
             />
           ) : (
-            <div className="space-y-5 sm:space-y-8">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center">
-                <div className="flex-1">
-                  <SearchBar value={searchQuery} onChange={handleSearchChange} />
-                </div>
-                <div className="grid grid-cols-2 rounded-lg border border-gray-200 bg-white p-1 md:inline-flex">
-                  <button
-                    onClick={() => handleFilterChange('active')}
-                    className={`min-h-11 px-3 py-2 rounded-md text-sm font-medium transition-colors md:min-h-0 ${
-                      !isArchivedView
-                        ? 'bg-gray-900 text-white'
-                        : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    Active
-                  </button>
-                  <button
-                    onClick={() => handleFilterChange('archived')}
-                    className={`min-h-11 px-3 py-2 rounded-md text-sm font-medium transition-colors md:min-h-0 ${
-                      isArchivedView
-                        ? 'bg-gray-900 text-white'
-                        : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    Archived
-                  </button>
-                </div>
-                {canAddEntries && (
-                  <button
-                    onClick={() => setIsAddEntryOpen(true)}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary-600 px-4 py-2 font-medium text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-2 md:min-h-0"
-                    aria-label="Add new entry"
-                  >
-                    <Plus className="h-4 w-4" />
-                    Add
-                  </button>
-                )}
-              </div>
-
-              {loading ? (
-                <div className="text-center py-12">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
-                  <p className="mt-2 text-gray-500">Loading entries...</p>
-                </div>
-              ) : (
-                <EntryList
-                  entries={entries}
-                  total={total}
-                  hasMore={hasMore}
-                  isLoadingMore={isLoadingMore}
-                  isArchivedView={isArchivedView}
-                  projects={projects}
-                  currentUserId={user?.id}
-                  onRefresh={handleRefresh}
-                  onOpen={handleOpenEntry}
-                  onDelete={handleDeleteEntry}
-                  onToggleArchive={handleToggleArchive}
-                  onEditMetadata={handleEditMetadata}
-                  onMoveEntry={setMovingEntry}
-                  onLoadMore={handleLoadMore}
-                  isSearching={!!searchQuery}
-                />
-              )}
-            </div>
+            <EntryList
+              title={listTitleFor(lastListRoute.current, projects)}
+              entries={entries}
+              total={total}
+              hasMore={hasMore}
+              loading={loading}
+              isLoadingMore={isLoadingMore}
+              isArchivedView={isArchivedView}
+              onShowArchived={setIsArchivedView}
+              projects={projects}
+              currentUserId={user?.id}
+              onRefresh={handleRefresh}
+              onOpen={handleOpenEntry}
+              onDelete={handleDeleteEntry}
+              onToggleArchive={handleToggleArchive}
+              onEditMetadata={handleEditMetadata}
+              onMoveEntry={setMovingEntry}
+              onLoadMore={handleLoadMore}
+              searchQuery={searchQuery}
+              onClearSearch={() => setSearchQuery('')}
+              onAdd={canAddEntries ? () => setIsAddEntryOpen(true) : undefined}
+            />
           )}
         </main>
       </div>
@@ -951,21 +877,6 @@ function AppShell() {
           />
         )}
       </Suspense>
-
-      {isAdmin && (
-        <button
-          onClick={() => setIsTemplateManagerOpen(true)}
-          className="fixed z-30 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-gray-200 bg-white px-3 py-3 text-sm font-medium text-gray-700 shadow-lg transition-colors hover:bg-gray-50 sm:px-4"
-          style={{
-            left: 'max(1rem, env(safe-area-inset-left))',
-            bottom: 'max(1rem, env(safe-area-inset-bottom))',
-          }}
-          aria-label="Open settings"
-        >
-          <Settings className="h-4 w-4" />
-          <span className="hidden sm:inline">Settings</span>
-        </button>
-      )}
     </div>
   );
 }

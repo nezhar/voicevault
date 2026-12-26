@@ -1,14 +1,5 @@
 import React from 'react';
-import {
-  FileText,
-  User as UserIcon,
-  Plus,
-  KeyRound,
-  Settings,
-  FolderOpen,
-  Link,
-  ShieldCheck,
-} from 'lucide-react';
+import { FileText, User as UserIcon, Plus, Settings, FolderOpen, Link } from 'lucide-react';
 import { Project } from '../types';
 import { Route, permalinkFor } from '../hooks/useRoute';
 
@@ -18,7 +9,6 @@ export type EntryView = Route;
 interface SidebarProps {
   view: EntryView;
   projects: Project[];
-  isAdmin: boolean;
   /** projects.create; defaults to shown. */
   canCreateProject?: boolean;
   onSelectView: (view: EntryView) => void;
@@ -41,7 +31,6 @@ const projectActionClass =
 export const Sidebar: React.FC<SidebarProps> = ({
   view,
   projects,
-  isAdmin,
   canCreateProject = true,
   onSelectView,
   onCreateProject,
@@ -54,14 +43,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         className={itemClass(view.kind === 'all')}
       >
         <FileText className="h-4 w-4" />
-        All Entries
+        All entries
       </button>
       <button
         onClick={() => onSelectView({ kind: 'mine' })}
         className={itemClass(view.kind === 'mine')}
       >
         <UserIcon className="h-4 w-4" />
-        My Entries
+        My entries
       </button>
 
       <div className="mt-4 px-3 text-xs font-semibold uppercase tracking-wide text-gray-400">
@@ -119,25 +108,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="mt-1 flex items-center gap-2 rounded-md px-3 py-3 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-900 md:py-2"
         >
           <Plus className="h-4 w-4" />
-          New Project
-        </button>
-      )}
-
-      <button
-        onClick={() => onSelectView({ kind: 'tokens' })}
-        className={`mt-4 ${itemClass(view.kind === 'tokens')}`}
-      >
-        <KeyRound className="h-4 w-4" />
-        API tokens
-      </button>
-
-      {isAdmin && (
-        <button
-          onClick={() => onSelectView({ kind: 'admin' })}
-          className={itemClass(view.kind === 'admin')}
-        >
-          <ShieldCheck className="h-4 w-4" />
-          Admin
+          New project
         </button>
       )}
     </nav>
