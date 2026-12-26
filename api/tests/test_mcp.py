@@ -687,7 +687,7 @@ class MCPTests(TestCase):
             ["Dr. Ana.", "Dr. Bo.", "Dr. Cy."],
         )
 
-    def test_a_server_error_resumes_at_the_line_it_failed_on(self):
+    def test_a_server_error_skips_the_uncertain_line_and_resumes_after_it(self):
         entry_id = self.timed_entry(
             " Dr Ana. Dr Bo. Dr Cy.",
             [
@@ -710,19 +710,23 @@ class MCPTests(TestCase):
         ):
             first = self.data("replace_in_transcript", arguments | {"start_line": 0})
         self.assertEqual(
-            [result["status"] for result in first["results"]],
-            ["saved", "error"],
+            [
+                (result["status"], result.get("may_be_saved"))
+                for result in first["results"]
+            ],
+            [("saved", None), ("error", True)],
         )
-        # Lines 1 and 2 were never changed, so the cursor must not skip them.
+        # Line 2 was never sent, so the cursor must reach it. Line 1 may have been
+        # saved before the error: matching it again could turn "Dr." into "Dr..".
         self.assertEqual(
             (first["stopped_at"], first["remaining_lines"], first["next_start_line"]),
-            (1, 2, 1),
+            (1, 1, 2),
         )
         second = self.data(
             "replace_in_transcript",
             arguments | {"start_line": first["next_start_line"]},
         )
-        self.assertEqual((second["saved"], second["next_start_line"]), (2, None))
+        self.assertEqual((second["saved"], second["next_start_line"]), (1, None))
         self.assertEqual(
             [
                 line["text"]
@@ -730,7 +734,7 @@ class MCPTests(TestCase):
                     "lines"
                 ]
             ],
-            ["Dr. Ana.", "Dr. Bo.", "Dr. Cy."],
+            ["Dr. Ana.", "Dr Bo.", "Dr. Cy."],
         )
 
     def test_resources_and_bounded_text(self):
