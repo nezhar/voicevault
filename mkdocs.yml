@@ -35,6 +35,7 @@ nav:
   - Getting started:
       - Deployment: deployment.md
       - Configuration: configuration.md
+      - Hardware: hardware.md
   - Authentication:
       - Overview: authentication.md
       - OIDC / SSO: oidc-setup.md

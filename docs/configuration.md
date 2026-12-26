@@ -161,7 +161,8 @@ call per file, so it only happens when a duration limit applies.
 ### Self-hosted models
 
 The audio never leaves your infrastructure and there is no per-minute cost. Speed depends on
-your hardware; a GPU makes large Whisper models practical.
+your hardware; a GPU makes large Whisper models practical. See [Hardware](hardware.md) for
+memory and speed per model, with and without a GPU.
 
 #### whisper-asr-webservice
 
@@ -523,6 +524,10 @@ Verify the server is accessible:
 ```bash
 curl http://localhost:11434/api/tags
 ```
+
+On GPUs with less than 24 GiB, and without a GPU, Ollama's default context is 4096 tokens, smaller
+than VoiceVault's default sections of 8000: raise `OLLAMA_CONTEXT_LENGTH` or lower the chunk sizes,
+see [Hardware: context length](hardware.md#context-length).
 
 ## S3 Storage
 
