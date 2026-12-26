@@ -155,10 +155,14 @@ function AppShell() {
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
   const toast = useToast();
   // Deleted entries wait out the undo window here before the API call is made, and
-  // stay hidden from the list (and its auto-refresh) meanwhile.
-  // deletedFrom is the list it was deleted from, so a failed call restores it there.
+  // stay hidden from the list (and its auto-refresh) until that call has settled.
+  // deletedFrom is the list it was deleted from, so a failed call restores it there;
+  // request is the call once it was sent, so it is never sent twice.
   const pendingDeletes = useRef(
-    new Map<string, { entry: Entry; toastId: string; deletedFrom: string }>(),
+    new Map<
+      string,
+      { entry: Entry; toastId: string; deletedFrom: string; request?: Promise<void> }
+    >(),
   );
   // Undo runs from a toast, after the user may have switched lists: it reads these.
   const listKey = `${JSON.stringify(view)}|${entryFilter}|${searchQuery}`;
@@ -351,22 +355,28 @@ function AppShell() {
     if (!listed) setTotal((prev) => prev + 1);
   };
 
-  const commitDelete = async (entryId: string) => {
-    const pending = pendingDeletes.current.get(entryId);
-    if (!pending) return;
-    pendingDeletes.current.delete(entryId);
+  const sendDelete = async (entryId: string, entry: Entry, deletedFrom: string) => {
     try {
       await entryApi.deleteEntry(entryId);
     } catch (error) {
       // Already gone is what was asked for.
       if (axios.isAxiosError(error) && error.response?.status === 404) return;
       console.error('Failed to delete entry:', error);
-      restoreEntry(pending.entry, pending.deletedFrom);
+      restoreEntry(entry, deletedFrom);
       toast.show({
         tone: 'error',
-        message: <>Could not delete {quoted(pending.entry)}. Please try again.</>,
+        message: <>Could not delete {quoted(entry)}. Please try again.</>,
       });
+    } finally {
+      pendingDeletes.current.delete(entryId);
     }
+  };
+
+  const commitDelete = (entryId: string): Promise<void> => {
+    const pending = pendingDeletes.current.get(entryId);
+    if (!pending) return Promise.resolve();
+    pending.request ??= sendDelete(entryId, pending.entry, pending.deletedFrom);
+    return pending.request;
   };
 
   const handleDeleteEntry = (entry: Entry) => {
@@ -384,7 +394,10 @@ function AppShell() {
       action: {
         label: 'Undo',
         onAction: () => {
-          if (!pendingDeletes.current.delete(entry.id)) return;
+          const pending = pendingDeletes.current.get(entry.id);
+          // Too late once the call is on its way.
+          if (!pending || pending.request) return;
+          pendingDeletes.current.delete(entry.id);
           restoreEntry(entry, deletedFrom);
         },
       },

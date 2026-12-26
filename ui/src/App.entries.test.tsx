@@ -123,6 +123,29 @@ describe('deleting and archiving entries from their cards', () => {
     expect(deleteEntry).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the entry hidden while its deletion is on its way', async () => {
+    let finishDelete = () => {};
+    deleteEntry.mockImplementation(
+      () => new Promise<void>((resolve) => (finishDelete = () => resolve())),
+    );
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(deleteEntry).toHaveBeenCalledWith('e1');
+
+    // The server still lists it until the call is done.
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(getEntries).toHaveBeenCalledTimes(2));
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 1/)).toBeInTheDocument();
+
+    await act(async () => finishDelete());
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(deleteEntry).toHaveBeenCalledTimes(1);
+  });
+
   it('sends a pending deletion when the page goes away', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Weekly sync' });
