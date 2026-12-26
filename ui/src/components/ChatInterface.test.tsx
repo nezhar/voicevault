@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ChatInterface } from './ChatInterface';
 
@@ -54,7 +54,14 @@ describe('ChatInterface prompt templates', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Preview Action items' }));
-    expect(screen.getByText('Action Items')).toBeInTheDocument();
+    const preview = await screen.findByRole('dialog', { name: 'Action items' });
+    expect(within(preview).getByText('Action Items')).toBeInTheDocument();
+    // The preview is modal: the chat behind it is out of reach until it closes.
+    expect(screen.queryByRole('button', { name: 'Use Only Action items' })).not.toBeInTheDocument();
+    fireEvent.click(within(preview).getByRole('button', { name: 'Close preview' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Action items' })).not.toBeInTheDocument(),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Use Only Action items' }));
     await waitFor(() => {

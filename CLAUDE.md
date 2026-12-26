@@ -360,12 +360,27 @@ ui/
 ├── src/
 │   ├── App.tsx                 # Main app component with routing
 │   ├── components/             # Reusable React components
+│   │   └── ui/                 # Shared kit: Modal, Button/IconButton, ConfirmDialog, Toast
+│   ├── hooks/                  # useConfirm, useToast, useCan, useRoute
 │   ├── services/               # API client functions (axios)
 │   └── types/                  # TypeScript type definitions
 ├── Dockerfile                  # Multi-stage build with Nginx
 ├── package.json                # Node dependencies
 └── vite.config.ts              # Vite build configuration
 ```
+
+UI building blocks (`ui/src/components/ui/`):
+- Every dialog is a `Modal` (headlessui `Dialog`: focus trap, Escape, scroll lock, nesting; bottom sheet
+  on phones). Props: `locked` while saving, `closeOnBackdrop={false}` for long unsaved input, `onSubmit`
+  + `footer` for forms, `data-autofocus` on the field to focus (React's `autoFocus` loses to headlessui)
+- No `window.confirm`/`alert`: `const { confirm, confirmDialog } = useConfirm()`, render `confirmDialog`
+  inside the component (so it nests in an open dialog), `if (!(await confirm({...}))) return`
+- Feedback and undo: `useToast().show({ message, tone, action: { label: 'Undo', onAction }, onClose })`;
+  `ToastProvider` wraps `App` and renders on `<body>`, outside the tree headlessui makes inert. Card
+  delete waits `UNDO_DELETE_MS` before the API call (pending ids are filtered from refreshes, flushed on
+  `pagehide` with a keepalive fetch and before logout); archive calls the API at once and undoes it
+- Design tokens in `tailwind.config.js`: `primary` (full scale), `danger`, `success`, `warning`, radii
+  `rounded-control` / `rounded-card` / `rounded-dialog`; use these rather than raw palette colours
 
 ### AI Provider Integration
 The system uses dynamic provider initialization:

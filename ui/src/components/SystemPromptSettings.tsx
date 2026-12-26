@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 
 import { SystemPrompt } from '../types';
 import { errorFrom } from '../utils/errors';
+import { useConfirm } from '../hooks/useConfirm';
 
 const TASK_LABELS: Record<string, string> = {
   chat: 'Chat',
@@ -54,6 +55,7 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
   onReset,
 }) => {
   const [cardStates, setCardStates] = useState<Record<string, CardState>>({});
+  const { confirm, confirmDialog } = useConfirm();
 
   useEffect(() => {
     // Reload only the cards whose prompt changed on the server, so saving or
@@ -111,7 +113,12 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
   };
 
   const handleReset = async (task: string) => {
-    if (!window.confirm('Reset this prompt to its default? Your edits will be lost.')) {
+    const confirmed = await confirm({
+      title: 'Reset to the default prompt?',
+      description: 'Your edits to this prompt will be lost.',
+      confirmLabel: 'Reset',
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -209,6 +216,7 @@ export const SystemPromptSettings: React.FC<SystemPromptSettingsProps> = ({
           </div>
         );
       })}
+      {confirmDialog}
     </div>
   );
 };
