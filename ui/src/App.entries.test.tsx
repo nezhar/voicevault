@@ -165,4 +165,79 @@ describe('deleting and archiving entries from their cards', () => {
     expect(setArchived).toHaveBeenLastCalledWith('e1', false);
     expect(screen.getByText(/Showing 2 of 2/)).toBeInTheDocument();
   });
+
+  describe('after the user has moved to another list', () => {
+    // Search results: 30 entries, 12 per page, none of them the cards above.
+    const searchPage = (page: number) =>
+      Array.from({ length: 12 }, (_, index) =>
+        makeEntry(`s${page}-${index}`, `Result ${page}.${index}`, '2026-03-01T10:00:00Z'),
+      );
+
+    beforeEach(() => {
+      getEntries.mockImplementation(async (page: number, _perPage: number, search?: string) =>
+        search ? { entries: searchPage(page), total: 30 } : { entries: [newer, older], total: 2 },
+      );
+    });
+
+    const searchFor = async (query: string) => {
+      fireEvent.change(screen.getByPlaceholderText(/Search by title/), {
+        target: { value: query },
+      });
+      await screen.findByRole('heading', { name: 'Result 1.0' });
+    };
+
+    it('reloads that list when a deletion fails, instead of adding the entry to it', async () => {
+      deleteEntry.mockRejectedValue(new Error('offline'));
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Weekly sync' });
+
+      fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+      await searchFor('result');
+      const calls = getEntries.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete “Weekly sync”');
+      await waitFor(() => expect(getEntries).toHaveBeenCalledTimes(calls + 1));
+      expect(getEntries).toHaveBeenLastCalledWith(1, 12, 'result', false, undefined, false);
+      expect(card('Weekly sync')).not.toBeInTheDocument();
+      expect(screen.getByText(/Showing 12 of 30/)).toBeInTheDocument();
+    });
+
+    it('reloads that list when an archive is undone, instead of adding the entry to it', async () => {
+      setArchived.mockImplementation(async (_id: string, archived: boolean) => ({
+        ...newer,
+        archived,
+      }));
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Weekly sync' });
+
+      fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Archive entry' }));
+      await waitFor(() => expect(card('Weekly sync')).not.toBeInTheDocument());
+      await searchFor('result');
+      const calls = getEntries.mock.calls.length;
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(setArchived).toHaveBeenLastCalledWith('e1', false));
+      await waitFor(() => expect(getEntries).toHaveBeenCalledTimes(calls + 1));
+      expect(card('Weekly sync')).not.toBeInTheDocument();
+      expect(screen.getByText(/Showing 12 of 30/)).toBeInTheDocument();
+    });
+
+    it('starts the pages over when an undo reloads the list', async () => {
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Weekly sync' });
+
+      fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+      await searchFor('result');
+      fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+      await screen.findByRole('heading', { name: 'Result 2.0' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      await waitFor(() => expect(screen.queryByText('Result 2.0')).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+      await screen.findByRole('heading', { name: 'Result 2.0' });
+      expect(getEntries).toHaveBeenLastCalledWith(2, 12, 'result', false, undefined, false);
+    });
+  });
 });

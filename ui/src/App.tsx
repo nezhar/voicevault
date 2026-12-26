@@ -156,13 +156,18 @@ function AppShell() {
   const toast = useToast();
   // Deleted entries wait out the undo window here before the API call is made, and
   // stay hidden from the list (and its auto-refresh) meanwhile.
-  const pendingDeletes = useRef(new Map<string, { entry: Entry; toastId: string }>());
+  // deletedFrom is the list it was deleted from, so a failed call restores it there.
+  const pendingDeletes = useRef(
+    new Map<string, { entry: Entry; toastId: string; deletedFrom: string }>(),
+  );
   // Undo runs from a toast, after the user may have switched lists: it reads these.
   const listKey = `${JSON.stringify(view)}|${entryFilter}|${searchQuery}`;
   const listKeyRef = useRef(listKey);
   listKeyRef.current = listKey;
   const isArchivedViewRef = useRef(isArchivedView);
   isArchivedViewRef.current = isArchivedView;
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
@@ -326,11 +331,19 @@ function AppShell() {
     setProjectsLoaded(false);
   };
 
+  // Starts the list over at page 1. Reads refs only, so a toast's callback from an
+  // earlier render still reloads the list shown now.
+  const reloadFirstPage = () => {
+    setPage(1);
+    setAutoRefreshEnabled(!isArchivedViewRef.current && !searchQueryRef.current);
+    fetchEntriesRef.current(1, false);
+  };
+
   // Puts an entry back after an undo or a failed call. The user may have moved to
   // another list meanwhile; that one is reloaded instead, with the entry in it if it fits.
   const restoreEntry = (entry: Entry, deletedFrom: string) => {
     if (listKeyRef.current !== deletedFrom) {
-      fetchEntriesRef.current(1, false);
+      reloadFirstPage();
       return;
     }
     const listed = entriesRef.current.some((current) => current.id === entry.id);
@@ -348,7 +361,7 @@ function AppShell() {
       // Already gone is what was asked for.
       if (axios.isAxiosError(error) && error.response?.status === 404) return;
       console.error('Failed to delete entry:', error);
-      restoreEntry(pending.entry, listKeyRef.current);
+      restoreEntry(pending.entry, pending.deletedFrom);
       toast.show({
         tone: 'error',
         message: <>Could not delete {quoted(pending.entry)}. Please try again.</>,
@@ -379,7 +392,7 @@ function AppShell() {
         if (reason !== 'action') void commitDelete(entry.id);
       },
     });
-    pendingDeletes.current.set(entry.id, { entry, toastId });
+    pendingDeletes.current.set(entry.id, { entry, toastId, deletedFrom });
   };
 
   // A closing tab cannot wait for the undo window: send what is pending right away.
@@ -400,11 +413,7 @@ function AppShell() {
     fetchEntries(nextPage, true);
   };
 
-  const handleRefresh = () => {
-    setPage(1);
-    setAutoRefreshEnabled(!isArchivedView && !searchQuery);
-    fetchEntries(1, false);
-  };
+  const handleRefresh = reloadFirstPage;
 
   const handleSearchChange = (query: string) => {
     setSearchQuery(query);
@@ -455,7 +464,7 @@ function AppShell() {
 
   const applyArchiveState = (updatedEntry: Entry, changedFrom: string) => {
     if (listKeyRef.current !== changedFrom) {
-      fetchEntriesRef.current(1, false);
+      reloadFirstPage();
       return;
     }
     const listed = entriesRef.current.some((current) => current.id === updatedEntry.id);
@@ -468,9 +477,10 @@ function AppShell() {
     if (listed) setTotal((count) => Math.max(count - 1, 0));
   };
 
-  // No confirmation: archiving is undone from the toast it shows.
-  const handleToggleArchive = async (entry: Entry, archived: boolean, isUndo = false) => {
-    const changedFrom = listKeyRef.current;
+  // No confirmation: archiving is undone from the toast it shows. An undo passes the
+  // list the archive was done in (undoFrom), which may no longer be the one shown.
+  const handleToggleArchive = async (entry: Entry, archived: boolean, undoFrom?: string) => {
+    const changedFrom = undoFrom ?? listKeyRef.current;
     let updatedEntry: Entry;
     try {
       updatedEntry = await entryApi.setArchived(entry.id, archived);
@@ -487,12 +497,12 @@ function AppShell() {
       return;
     }
     applyArchiveState(updatedEntry, changedFrom);
-    if (isUndo) return;
+    if (undoFrom !== undefined) return;
     toast.show({
       message: archived ? <>Archived {quoted(entry)}</> : <>Unarchived {quoted(entry)}</>,
       action: {
         label: 'Undo',
-        onAction: () => void handleToggleArchive(updatedEntry, !archived, true),
+        onAction: () => void handleToggleArchive(updatedEntry, !archived, changedFrom),
       },
     });
   };
