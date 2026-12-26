@@ -109,6 +109,13 @@ const insertInOrder = (entries: Entry[], entry: Entry) => {
 const listKeyOf = (view: Route, archived: boolean, search: string) =>
   `${JSON.stringify(view)}|${archived ? 'archived' : 'active'}|${search}`;
 
+// Runs task after every task queued before it on the same turn, failed ones too.
+const inTurn = <T,>(turn: { current: Promise<unknown> }, task: () => Promise<T>): Promise<T> => {
+  const run = turn.current.then(task, task);
+  turn.current = run.catch(() => undefined);
+  return run;
+};
+
 const quoted = (entry: Entry) => <span className="font-medium">“{entry.title}”</span>;
 
 function App() {
@@ -175,6 +182,10 @@ function AppShell() {
       }
     >(),
   );
+  // List reads and deletions take turns. A read never overlaps a deletion, so the
+  // pending deletions it subtracts from the server's total are exactly the ones the
+  // server still counts (those not sent yet).
+  const listTurn = useRef<Promise<unknown>>(Promise.resolve());
   // Undo runs from a toast, after the user may have switched lists: it reads these.
   const listKey = listKeyOf(view, isArchivedView, searchQuery);
   const listKeyRef = useRef(listKey);
@@ -204,19 +215,26 @@ function AppShell() {
       }
 
       try {
-        const response = await entryApi.getEntries(
-          currentPage,
-          12,
-          searchQuery || undefined,
-          isArchivedView,
-          view.kind === 'project' ? view.projectId : undefined,
-          view.kind === 'mine',
-        );
+        const { visible, total: listTotal } = await inTurn(listTurn, async () => {
+          const response = await entryApi.getEntries(
+            currentPage,
+            12,
+            searchQuery || undefined,
+            isArchivedView,
+            view.kind === 'project' ? view.projectId : undefined,
+            view.kind === 'mine',
+          );
+          const key = listKeyOf(view, isArchivedView, searchQuery);
+          const pending = pendingDeletes.current;
+          response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
+          // Pending deletions on pages loaded before (or not yet) still count there.
+          const hidden = [...pending.values()].filter(({ lists }) => lists.has(key)).length;
+          return {
+            visible: response.entries.filter((entry) => !pending.has(entry.id)),
+            total: Math.max(response.total - hidden, 0),
+          };
+        });
 
-        const key = listKeyOf(view, isArchivedView, searchQuery);
-        const pending = pendingDeletes.current;
-        response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
-        const visible = response.entries.filter((entry) => !pending.has(entry.id));
         if (append) {
           // Pages are counted on the server: an entry put back here meanwhile (an
           // undo) pushed the next page's first entry onto the one already shown.
@@ -228,9 +246,7 @@ function AppShell() {
           setEntries(visible);
         }
 
-        // Pending deletions on pages loaded before (or not yet) still count on the server.
-        const hidden = [...pending.values()].filter(({ lists }) => lists.has(key)).length;
-        setTotal(Math.max(response.total - hidden, 0));
+        setTotal(listTotal);
       } catch (error) {
         console.error('Failed to fetch entries:', error);
       } finally {
@@ -376,22 +392,24 @@ function AppShell() {
     if (!listed) setTotal((prev) => prev + 1);
   };
 
-  const sendDelete = async (entryId: string, entry: Entry, deletedFrom: string) => {
-    try {
-      await entryApi.deleteEntry(entryId);
-    } catch (error) {
-      // Already gone is what was asked for.
-      if (axios.isAxiosError(error) && error.response?.status === 404) return;
-      console.error('Failed to delete entry:', error);
-      restoreEntry(entry, deletedFrom);
-      toast.show({
-        tone: 'error',
-        message: <>Could not delete {quoted(entry)}. Please try again.</>,
-      });
-    } finally {
-      pendingDeletes.current.delete(entryId);
-    }
-  };
+  // Leaves pendingDeletes within its turn, before the next list read starts.
+  const sendDelete = (entryId: string, entry: Entry, deletedFrom: string) =>
+    inTurn(listTurn, async () => {
+      try {
+        await entryApi.deleteEntry(entryId);
+      } catch (error) {
+        // Already gone is what was asked for.
+        if (axios.isAxiosError(error) && error.response?.status === 404) return;
+        console.error('Failed to delete entry:', error);
+        restoreEntry(entry, deletedFrom);
+        toast.show({
+          tone: 'error',
+          message: <>Could not delete {quoted(entry)}. Please try again.</>,
+        });
+      } finally {
+        pendingDeletes.current.delete(entryId);
+      }
+    });
 
   const commitDelete = (entryId: string): Promise<void> => {
     const pending = pendingDeletes.current.get(entryId);

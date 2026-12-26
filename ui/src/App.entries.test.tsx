@@ -135,14 +135,16 @@ describe('deleting and archiving entries from their cards', () => {
     await act(() => vi.advanceTimersByTimeAsync(6000));
     expect(deleteEntry).toHaveBeenCalledWith('e1');
 
-    // The server still lists it until the call is done.
+    // A refresh meanwhile waits for the answer, then finds it gone.
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    getEntries.mockResolvedValue({ entries: [older], total: 1 });
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(getEntries).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishDelete());
     await waitFor(() => expect(getEntries).toHaveBeenCalledTimes(2));
     expect(card('Weekly sync')).not.toBeInTheDocument();
     expect(screen.getByText(/Showing 1 of 1/)).toBeInTheDocument();
-
-    await act(async () => finishDelete());
-    expect(card('Weekly sync')).not.toBeInTheDocument();
     expect(deleteEntry).toHaveBeenCalledTimes(1);
   });
 
@@ -210,6 +212,40 @@ describe('deleting and archiving entries from their cards', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
     await screen.findByRole('heading', { name: 'Entry 24' });
     expect(screen.getByText(/Showing 25 of 25/)).toBeInTheDocument();
+  });
+
+  it('reads the total only once a deletion on its way has settled', async () => {
+    let all = Array.from({ length: 14 }, (_, index) =>
+      makeEntry(
+        `p${index}`,
+        `Entry ${index}`,
+        new Date(Date.UTC(2026, 3, 30 - index, 10)).toISOString(),
+      ),
+    );
+    getEntries.mockImplementation(async (page: number, perPage: number) => ({
+      entries: all.slice((page - 1) * perPage, page * perPage),
+      total: all.length,
+    }));
+    let finishDelete = () => {};
+    deleteEntry.mockImplementation((id: string) => {
+      // The server has removed it before its answer reaches the browser.
+      all = all.filter((entry) => entry.id !== id);
+      return new Promise<void>((resolve) => (finishDelete = () => resolve()));
+    });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Entry 0' });
+
+    fireEvent.click(cardActions('Entry 0').getByRole('button', { name: 'Delete entry' }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(deleteEntry).toHaveBeenCalledWith('p0');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(getEntries).toHaveBeenCalledTimes(1);
+
+    await act(async () => finishDelete());
+    await screen.findByRole('heading', { name: 'Entry 12' });
+    expect(screen.getByText(/Showing 12 of 13/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load More' })).toBeInTheDocument();
   });
 
   it('sends a pending deletion when the page goes away', async () => {
