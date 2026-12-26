@@ -426,7 +426,7 @@ The system uses dynamic provider initialization:
 - `word_changes` (`transcript_lines.py`) diffs word tokens (punctuation separate) into
   `{from, to}`; `correction_memory` merges them across entries as reusable corrections
 - MCP: `read_transcript_lines`, `edit_transcript_lines` (batch, `expected_text` required),
-  `replace_in_transcript` (`dry_run`), `list_transcript_edits`, `list_transcript_corrections`;
+  `replace_in_transcript` (`dry_run`, `start_line` cursor), `list_transcript_edits`, `list_transcript_corrections`;
   each changed line is one REST `PUT`, so one annotation (docs/mcp.md "Correcting transcripts")
 - UI: edit mode of `TranscriptTimestampModal` (save on blur/Enter, Ctrl+Enter for plain text,
   Esc undoes, 409 shows the other version); "Done editing" and closing wait for running saves and

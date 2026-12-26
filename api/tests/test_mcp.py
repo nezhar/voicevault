@@ -651,6 +651,41 @@ class MCPTests(TestCase):
             )["isError"],
         )
 
+    def test_batched_replacements_resume_after_the_last_line(self):
+        entry_id = self.timed_entry(
+            " Dr Ana. Dr Bo. Dr Cy.",
+            [
+                {"start": 0.0, "end": 1.0, "text": " Dr Ana."},
+                {"start": 1.0, "end": 2.0, "text": " Dr Bo."},
+                {"start": 2.0, "end": 3.0, "text": " Dr Cy."},
+            ],
+        )
+        arguments = {"entry_id": entry_id, "find": "Dr", "replace": "Dr."}
+        with patch("app.mcp.tools.EDITS_PER_CALL", 2):
+            first = self.data("replace_in_transcript", arguments)
+            self.assertEqual(
+                (first["saved"], first["remaining_lines"], first["next_start_line"]),
+                (2, 1, 2),
+            )
+            # "Dr." still matches "Dr": without the cursor this would edit lines 0-1 again.
+            second = self.data(
+                "replace_in_transcript",
+                arguments | {"start_line": first["next_start_line"]},
+            )
+        self.assertEqual(
+            (second["saved"], second["remaining_lines"], second["next_start_line"]),
+            (1, 0, None),
+        )
+        self.assertEqual(
+            [
+                line["text"]
+                for line in self.data("read_transcript_lines", {"entry_id": entry_id})[
+                    "lines"
+                ]
+            ],
+            ["Dr. Ana.", "Dr. Bo.", "Dr. Cy."],
+        )
+
     def test_resources_and_bounded_text(self):
         uri = f"voicevault://entries/{self.private_id}/transcript"
         first = self.rpc("resources/read", {"uri": uri}).json()["result"]

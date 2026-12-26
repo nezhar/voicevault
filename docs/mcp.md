@@ -199,7 +199,10 @@ to other transcripts:
    `original_text` once edited); `contains` finds the lines with a word, `offset`
    and `limit` (1–200) page through them.
 3. `replace_in_transcript` replaces `find` by `replace` in every line
-   (`whole_words` and `match_case` default to true; `dry_run` previews), or
+   (`whole_words` and `match_case` default to true; `dry_run` previews), at most
+   200 lines per call: while `next_start_line` is set, call again with
+   `start_line` set to it, so a replacement that still contains `find` (`Dr` →
+   `Dr.`) is not applied twice. Or
    `edit_transcript_lines` sets whole lines: up to 200 edits of
    `{index, text, expected_text}`. `expected_text` is required, so a line someone
    changed since it was read is reported instead of overwritten.

@@ -468,8 +468,9 @@ def register_tools(server, rest):
         whole_words: bool = True,
         match_case: bool = True,
         dry_run: bool = False,
+        start_line: Offset = 0,
     ) -> dict[str, Any]:
-        """Replace text in every line of a transcript (entries.edit, editor access), e.g. to apply a correction from list_transcript_corrections. Each changed line is saved as its own annotation, so every change can be reviewed and reverted. dry_run=true only previews. At most 200 lines per call; remaining_lines tells whether to call again."""
+        """Replace text in every line of a transcript (entries.edit, editor access), e.g. to apply a correction from list_transcript_corrections. Each changed line is saved as its own annotation, so every change can be reviewed and reverted. dry_run=true only previews. At most 200 lines per call, from line index start_line on: while next_start_line is set, call again with start_line=next_start_line (lines already changed are not matched twice)."""
         result = await rest.request("GET", f"/api/entries/{entry_id}/transcript/lines")
         pattern = re.escape(find)
         if whole_words:
@@ -477,6 +478,8 @@ def register_tools(server, rest):
         compiled = re.compile(pattern, 0 if match_case else re.IGNORECASE)
         matches = []
         for line in result["lines"]:
+            if line["index"] < start_line:
+                continue
             new_text, count = compiled.subn(lambda _: replace, line["text"])
             if count and new_text != line["text"]:
                 matches.append((line, new_text, count))
@@ -486,6 +489,11 @@ def register_tools(server, rest):
             "matched_lines": len(matches),
             "occurrences": sum(count for _, _, count in matches),
             "remaining_lines": len(matches) - len(batch),
+            # Line indexes never change, so the next call resumes after this batch
+            # even when the replacement still contains find.
+            "next_start_line": (
+                batch[-1][0]["index"] + 1 if len(matches) > len(batch) else None
+            ),
         }
         if dry_run:
             return summary | {
