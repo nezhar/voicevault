@@ -11,7 +11,7 @@ vi.mock('../services/api', () => ({
   entryApi: { getTranscriptLines, editTranscriptLine, getAudioBlobUrl },
 }));
 
-import { TranscriptTimestampModal } from './TranscriptTimestampModal';
+import { LeaveGuard, TranscriptView } from './TranscriptView';
 
 const entry: Entry = {
   id: 'entry-1',
@@ -62,17 +62,8 @@ const conflict = (detail: string) =>
     response: { status: 409, data: { detail } },
   });
 
-const renderModal = (props: Partial<React.ComponentProps<typeof TranscriptTimestampModal>> = {}) =>
-  render(
-    <TranscriptTimestampModal
-      entry={entry}
-      isOpen
-      onClose={props.onClose ?? vi.fn()}
-      canEdit
-      startEditing
-      {...props}
-    />,
-  );
+const renderModal = (props: Partial<React.ComponentProps<typeof TranscriptView>> = {}) =>
+  render(<TranscriptView entry={entry} canEdit startEditing {...props} />);
 
 beforeEach(() => {
   getTranscriptLines.mockReset();
@@ -80,7 +71,7 @@ beforeEach(() => {
   getAudioBlobUrl.mockReset();
 });
 
-describe('TranscriptTimestampModal editing', () => {
+describe('TranscriptView editing', () => {
   it('saves a line on Enter, against the text it was loaded with', async () => {
     getTranscriptLines.mockResolvedValue(timedLines);
     editTranscriptLine.mockResolvedValue(
@@ -118,10 +109,9 @@ describe('TranscriptTimestampModal editing', () => {
     );
   });
 
-  it('undoes a draft on Escape without closing the dialog or saving', async () => {
+  it('undoes a draft on Escape without saving', async () => {
     getTranscriptLines.mockResolvedValue(timedLines);
-    const onClose = vi.fn();
-    renderModal({ onClose });
+    renderModal();
 
     const field = await screen.findByRole('textbox', { name: 'Transcript line at 00:00' });
     fireEvent.focus(field);
@@ -131,7 +121,6 @@ describe('TranscriptTimestampModal editing', () => {
 
     expect(field).toHaveValue('Hello there.');
     expect(editTranscriptLine).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('does not save a line that was left unchanged', async () => {
@@ -208,7 +197,6 @@ describe('TranscriptTimestampModal editing', () => {
     const field = await screen.findByRole('textbox', { name: 'Transcript line 1' });
     expect(screen.queryByRole('button', { name: /Jump to/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Auto-scroll/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Transcript' })).toBeInTheDocument();
 
     fireEvent.change(field, { target: { value: 'First point,\nwith a remark.' } });
     // Enter is a line break here; Ctrl+Enter saves.
@@ -269,8 +257,8 @@ describe('TranscriptTimestampModal editing', () => {
   it('keeps a failed change unless the user discards it', async () => {
     getTranscriptLines.mockResolvedValue(timedLines);
     editTranscriptLine.mockRejectedValue(new Error('offline'));
-    const onClose = vi.fn();
-    renderModal({ onClose });
+    const leaveGuardRef: { current: LeaveGuard | null } = { current: null };
+    renderModal({ leaveGuardRef });
     const answer = async (button: 'Cancel' | 'Discard') => {
       const question = await screen.findByRole('dialog', { name: 'Discard the unsaved line?' });
       fireEvent.click(within(question).getByRole('button', { name: button }));
@@ -290,14 +278,27 @@ describe('TranscriptTimestampModal editing', () => {
     await answer('Cancel');
     expect(field).toHaveValue('Hi there.');
 
-    // The footer button; the header's is named after the dialog.
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // Leaving the page asks the same question.
+    let leaving = leaveGuardRef.current!();
     await answer('Cancel');
-    expect(onClose).not.toHaveBeenCalled();
+    await expect(leaving).resolves.toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    leaving = leaveGuardRef.current!();
     await answer('Discard');
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    await expect(leaving).resolves.toBe(true);
+  });
+
+  it('lets the page go at once when nothing is being edited', async () => {
+    const leaveGuardRef: { current: LeaveGuard | null } = { current: null };
+    const { unmount } = renderModal({ startEditing: false, leaveGuardRef });
+    expect(leaveGuardRef.current).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit transcript' }));
+    await waitFor(() => expect(leaveGuardRef.current).not.toBeNull());
+    await expect(leaveGuardRef.current!()).resolves.toBe(true);
+
+    unmount();
+    expect(leaveGuardRef.current).toBeNull();
   });
 
   it('offers no editing without the permission or a finished transcript', () => {
@@ -309,24 +310,5 @@ describe('TranscriptTimestampModal editing', () => {
     renderModal({ entry: { ...entry, status: 'IN_PROGRESS' } });
     expect(screen.queryByRole('button', { name: 'Edit transcript' })).not.toBeInTheDocument();
     expect(getTranscriptLines).not.toHaveBeenCalled();
-  });
-});
-
-describe('TranscriptTimestampModal header', () => {
-  it('names the ASR provider and model that wrote the transcript', () => {
-    renderModal({
-      entry: { ...entry, transcription_provider: 'assemblyai', transcription_model: 'universal' },
-      startEditing: false,
-    });
-    expect(screen.getByTitle('ASR provider and model of this transcript')).toHaveTextContent(
-      'AssemblyAI · universal',
-    );
-  });
-
-  it('says nothing about it for a transcript from before model tracking', () => {
-    renderModal({ startEditing: false });
-    expect(
-      screen.queryByTitle('ASR provider and model of this transcript'),
-    ).not.toBeInTheDocument();
   });
 });

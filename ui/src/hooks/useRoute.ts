@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
+// The tabs of the entry page; 'transcript' is a tab of its own only on narrow screens.
+export type EntryPanel = 'transcript' | 'chat' | 'summary' | 'details' | 'history';
+
 export type Route =
   | { kind: 'all' }
   | { kind: 'mine' }
@@ -7,10 +10,19 @@ export type Route =
   | { kind: 'admin' }
   | { kind: 'upload' }
   | { kind: 'oauth-consent' }
-  | { kind: 'project'; projectId: string };
+  | { kind: 'project'; projectId: string }
+  // panel and editTranscript are where a card sent the user; the URL holds only the id.
+  | { kind: 'entry'; entryId: string; panel?: EntryPanel; editTranscript?: boolean };
+
+/** The routes that show a list of entries. */
+export type ListRoute = Extract<Route, { kind: 'all' } | { kind: 'mine' } | { kind: 'project' }>;
+
+export const isListRoute = (route: Route): route is ListRoute =>
+  route.kind === 'all' || route.kind === 'mine' || route.kind === 'project';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROJECT_PATH = /^\/projects\/([^/]+)\/?$/;
+const ENTRY_PATH = /^\/entries\/([^/]+)\/?$/;
 
 export const parsePath = (pathname: string): Route => {
   if (pathname === '/tokens') {
@@ -40,6 +52,11 @@ export const parsePath = (pathname: string): Route => {
     return { kind: 'project', projectId: match[1] };
   }
 
+  const entry = ENTRY_PATH.exec(pathname);
+  if (entry && UUID_PATTERN.test(entry[1])) {
+    return { kind: 'entry', entryId: entry[1] };
+  }
+
   // Anything unrecognised — including a malformed project id — goes home
   // rather than firing an API call that is guaranteed to 404.
   return { kind: 'all' };
@@ -53,6 +70,8 @@ export const pathForRoute = (route: Route): string => {
       return '/tokens';
     case 'project':
       return `/projects/${route.projectId}`;
+    case 'entry':
+      return `/entries/${route.entryId}`;
     case 'admin':
       return '/admin';
     case 'upload':

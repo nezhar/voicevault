@@ -8,13 +8,15 @@ import { hasTimestamps, triggerBrowserDownload } from '../utils/download';
 
 interface SubtitleDownloadButtonProps {
   entry: Entry;
-  /** `compact` matches the small text buttons in the chat header. */
-  variant?: 'compact' | 'default';
+  /** `compact`: a small text button; `toolbar`: matches the entry page's small buttons. */
+  variant?: 'compact' | 'toolbar' | 'default';
 }
 
 const VARIANT_CLASSES: Record<NonNullable<SubtitleDownloadButtonProps['variant']>, string> = {
   compact:
     'inline-flex items-center px-2 py-1 text-xs rounded text-primary-600 hover:text-primary-700 hover:bg-primary-50',
+  toolbar:
+    'inline-flex min-h-10 items-center gap-2 rounded-control border border-gray-300 bg-white px-3 text-xs font-medium text-gray-700 hover:bg-gray-50 sm:min-h-8',
   default:
     'inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50',
 };
@@ -28,7 +30,7 @@ export const SubtitleDownloadButton: React.FC<SubtitleDownloadButtonProps> = ({
   const [isDownloading, setIsDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The chat panel reuses this instance across entries; don't carry an error over.
+  // Don't carry an error over to another entry.
   useEffect(() => {
     setError(null);
   }, [entry.id]);
@@ -48,7 +50,8 @@ export const SubtitleDownloadButton: React.FC<SubtitleDownloadButtonProps> = ({
     }
   };
 
-  const iconClass = variant === 'compact' ? 'h-3 w-3 mr-1' : 'h-4 w-4';
+  const iconClass =
+    variant === 'compact' ? 'h-3 w-3 mr-1' : variant === 'toolbar' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   return (
     <span className="inline-flex items-center gap-2">

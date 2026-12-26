@@ -379,6 +379,14 @@ UI building blocks (`ui/src/components/ui/`):
   `ToastProvider` wraps `App` and renders on `<body>`, outside the tree headlessui makes inert. Card
   delete waits `UNDO_DELETE_MS` before the API call (pending ids are filtered from refreshes, flushed on
   `pagehide` with a keepalive fetch and before logout); archive calls the API at once and undoes it
+- Entry page (`components/EntryPage.tsx`, route `{kind: 'entry'}` at `/entries/:id` in `useRoute`):
+  the card title is a real link (modifier clicks open a tab), rail buttons open it at a panel. From
+  `lg` (`useMediaQuery`) the transcript sits beside the tabs Chat/Summary/Details/History; narrower,
+  Transcript is one more tab. Panels stay mounted (audio and chat survive tab changes): toggle the
+  `hidden`/`flex` classes plus the `hidden` attribute, since `.flex` beats `[hidden]`. Panels scroll
+  their own box with `utils/scroll.ts`, never `scrollIntoView` (it scrolls the page too). The page
+  polls NEW/IN_PROGRESS entries, reports changes to App (`onEntryChanged` keeps the list in step) and
+  hands delete to App's undo flow; App keeps the list and its scroll position for the way back
 - Design tokens in `tailwind.config.js`: `primary` (full scale), `danger`, `success`, `warning`, radii
   `rounded-control` / `rounded-card` / `rounded-dialog`; use these rather than raw palette colours
 
@@ -449,8 +457,9 @@ The system uses dynamic provider initialization:
 - UI: `useModels` (`ui/src/hooks/useModels.ts`) loads `GET /api/models` once per page;
   `useModelPreference('llm'|'asr')` keeps the pick in localStorage (`voicevault.model.*`), falling back
   to the default for a model no longer offered; `ModelSelect` shows only with a real choice
-  (`hasModelChoice`: several options, or one besides a null ASR default). Chat, `EntryForm` and the
-  regenerate box of `EntryMetadataModal` use it; `utils/models.ts:transcribedWith` labels the transcript
+  (`hasModelChoice`: several options, or one besides a null ASR default). `ChatPanel`, `SummaryPanel`,
+  `EntryForm` and the regenerate box of `EntryMetadataModal` use it; `utils/models.ts:transcribedWith`
+  labels the transcript (entry page Details tab)
 
 ### Transcript Editing
 - Lines (`app/services/transcript_lines.py`) always come from the ASR output: segments, else
@@ -469,9 +478,10 @@ The system uses dynamic provider initialization:
 - MCP: `read_transcript_lines`, `edit_transcript_lines` (batch, `expected_text` required),
   `replace_in_transcript` (`dry_run`, `start_line` cursor), `list_transcript_edits`, `list_transcript_corrections`;
   each changed line is one REST `PUT`, so one annotation (docs/mcp.md "Correcting transcripts")
-- UI: edit mode of `TranscriptTimestampModal` (save on blur/Enter, Ctrl+Enter for plain text,
-  Esc undoes, 409 shows the other version); "Done editing" and closing wait for running saves and
-  ask before dropping failed ones; App re-fetches the entry after each save
+- UI: edit mode of `TranscriptView` on the entry page (save on blur/Enter, Ctrl+Enter for plain
+  text, Esc undoes, 409 shows the other version); "Done editing" and leaving the page in the app
+  (`leaveGuardRef`) wait for running saves and ask before dropping failed ones; the page re-fetches
+  the entry after each save. `HistoryPanel` lists `GET .../annotations`
 
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):

@@ -37,6 +37,7 @@ import {
   PersonalAccessTokenUpdate,
   PATUser,
   SubtitleFormat,
+  TranscriptAnnotation,
   TranscriptLine,
   TranscriptLines,
   Capability,
@@ -326,6 +327,12 @@ export const entryApi = {
       text,
       expected_text: expectedText,
     });
+    return response.data;
+  },
+
+  // Every saved edit of the transcript, newest first
+  getAnnotations: async (id: string): Promise<TranscriptAnnotation[]> => {
+    const response = await api.get(`/entries/${id}/annotations`);
     return response.data;
   },
 

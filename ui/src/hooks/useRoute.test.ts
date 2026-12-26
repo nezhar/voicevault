@@ -41,6 +41,13 @@ describe('parsePath', () => {
     expect(parsePath('/admin/secret')).toEqual({ kind: 'all' });
   });
 
+  it('maps an entry link to the entry page', () => {
+    expect(parsePath(`/entries/${UUID}`)).toEqual({ kind: 'entry', entryId: UUID });
+    expect(parsePath(`/entries/${UUID}/`)).toEqual({ kind: 'entry', entryId: UUID });
+    expect(parsePath('/entries/not-a-uuid')).toEqual({ kind: 'all' });
+    expect(parsePath(`/entries/${UUID}/chat`)).toEqual({ kind: 'all' });
+  });
+
   it('maps /upload to the public upload page', () => {
     expect(parsePath('/upload')).toEqual({ kind: 'upload' });
     expect(parsePath('/upload/extra')).toEqual({ kind: 'all' });
@@ -55,6 +62,8 @@ describe('pathForRoute', () => {
     expect(pathForRoute({ kind: 'upload' })).toBe('/upload');
     expect(pathForRoute({ kind: 'project', projectId: UUID })).toBe(`/projects/${UUID}`);
     expect(pathForRoute({ kind: 'admin' })).toBe('/admin');
+    // Where a card sent the user is not part of the address.
+    expect(pathForRoute({ kind: 'entry', entryId: UUID, panel: 'chat' })).toBe(`/entries/${UUID}`);
   });
 });
 

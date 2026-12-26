@@ -69,6 +69,23 @@ export interface TranscriptLines {
 
 export type SubtitleFormat = 'srt';
 
+/** One saved edit of a transcript line (GET /api/entries/{id}/annotations, newest first). */
+export interface TranscriptAnnotation {
+  id: string;
+  line_index: number;
+  start: number | null;
+  end: number | null;
+  original_text: string;
+  previous_text: string;
+  text: string;
+  // False once the entry was retranscribed: kept as memory, no longer applied
+  active: boolean;
+  created_at: string;
+  author: { id: string; display_name: string } | null;
+  // What the edit replaced, word by word; an empty side is an insertion or removal
+  changes: { from: string; to: string }[];
+}
+
 export interface EntryMetadataUpdate {
   title?: string;
   speakers?: string;

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { EntryCard } from './EntryCard';
+import { EntryCard, OpenEntryOptions } from './EntryCard';
 import { Entry, Project } from '../types';
 
 const OWNER_ID = 'me';
@@ -37,19 +37,17 @@ const renderCard = (props: {
   projects?: Project[];
   currentUserId?: string;
   onMoveEntry?: (entry: Entry) => void;
-  onEditTranscript?: (entry: Entry) => void;
+  onOpen?: (entry: Entry, options?: OpenEntryOptions) => void;
 }) =>
   render(
     <EntryCard
       entry={props.entry ?? baseEntry}
       projects={props.projects ?? []}
       currentUserId={props.currentUserId ?? OWNER_ID}
-      onOpenChat={vi.fn()}
+      onOpen={props.onOpen ?? vi.fn()}
       onDelete={vi.fn()}
       onToggleArchive={vi.fn()}
       onEditMetadata={vi.fn()}
-      onViewTimestamps={vi.fn()}
-      onEditTranscript={props.onEditTranscript ?? vi.fn()}
       onMoveEntry={props.onMoveEntry ?? vi.fn()}
     />,
   );
@@ -116,11 +114,14 @@ describe('move to project', () => {
 
 describe('transcript editing', () => {
   it('opens the editor for entries the user may edit', () => {
-    const onEditTranscript = vi.fn();
-    renderCard({ onEditTranscript });
+    const onOpen = vi.fn();
+    renderCard({ onOpen });
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit transcript' }));
-    expect(onEditTranscript).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }), {
+      panel: 'transcript',
+      editTranscript: true,
+    });
   });
 
   it('offers no editor to viewers or before the transcript is ready', () => {
@@ -143,5 +144,47 @@ describe('transcript editing', () => {
 
     renderCard({ entry: makeEntry({ transcript_edited: true }) });
     expect(screen.getByText('Edited')).toBeInTheDocument();
+  });
+});
+
+describe('EntryCard opening the entry page', () => {
+  it('links the title to the page and opens it in place on a plain click', () => {
+    const onOpen = vi.fn();
+    renderCard({ onOpen, entry: makeEntry({ status: 'IN_PROGRESS', transcript: undefined }) });
+
+    const link = screen.getByRole('link', { name: 'Quarterly Review' });
+    expect(link).toHaveAttribute('href', '/entries/entry-1');
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
+  });
+
+  it('leaves a click with a modifier key to the browser, for a new tab', () => {
+    const onOpen = vi.fn();
+    renderCard({ onOpen });
+    const link = screen.getByRole('link', { name: 'Quarterly Review' });
+    // Seen after the card's handler; then stopped, as jsdom cannot open a new tab.
+    const prevented: boolean[] = [];
+    const record = (event: MouseEvent) => {
+      prevented.push(event.defaultPrevented);
+      event.preventDefault();
+    };
+    document.addEventListener('click', record);
+
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }]) {
+      fireEvent.click(link, modifier);
+    }
+    document.removeEventListener('click', record);
+    expect(prevented).toEqual([false, false, false]);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('opens the page at the chat or the player from the rail', () => {
+    const onOpen = vi.fn();
+    renderCard({ onOpen, entry: makeEntry({ has_audio: true }) });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Chat with transcript' }));
+    expect(onOpen).toHaveBeenLastCalledWith(expect.anything(), { panel: 'chat' });
+    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));
+    expect(onOpen).toHaveBeenLastCalledWith(expect.anything(), { panel: 'transcript' });
   });
 });

@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import {
   MessageCircle,
-  Clock,
-  CheckCircle,
-  AlertCircle,
   Upload,
   Link,
   Trash2,
@@ -15,19 +12,25 @@ import {
   FolderInput,
   PenLine,
 } from 'lucide-react';
-import { Entry, EntryStatus, Project, entryPermissions, isTranscriptEditable } from '../types';
+import { Entry, Project, entryPermissions, isTranscriptEditable } from '../types';
 import { useCan } from '../hooks/useCan';
+import { EntryPanel, pathForRoute } from '../hooks/useRoute';
+import { EntryStatusBadge } from './EntryStatusBadge';
+
+export interface OpenEntryOptions {
+  panel?: EntryPanel;
+  editTranscript?: boolean;
+}
 
 interface EntryCardProps {
   entry: Entry;
   projects: Project[];
   currentUserId?: string;
-  onOpenChat: (entry: Entry) => void;
+  // Opens the entry page, at a tab or with the transcript in edit mode.
+  onOpen: (entry: Entry, options?: OpenEntryOptions) => void;
   onDelete: (entry: Entry) => void;
   onToggleArchive: (entry: Entry, archived: boolean) => Promise<void>;
   onEditMetadata: (entry: Entry) => void;
-  onViewTimestamps: (entry: Entry) => void;
-  onEditTranscript?: (entry: Entry) => void;
   onMoveEntry: (entry: Entry) => void;
 }
 
@@ -35,62 +38,17 @@ interface EntryCardProps {
 const railButton =
   'flex min-h-10 min-w-10 items-center justify-center rounded-md transition-colors';
 
-const getStatusInfo = (status: EntryStatus) => {
-  switch (status) {
-    case 'NEW':
-      return {
-        label: 'Queued',
-        color: 'text-blue-600 bg-blue-50 border-blue-200',
-        icon: Clock,
-      };
-    case 'IN_PROGRESS':
-      return {
-        label: 'Processing',
-        color: 'text-yellow-600 bg-yellow-50 border-yellow-200',
-        icon: Clock,
-      };
-    case 'READY':
-      return {
-        label: 'Ready',
-        color: 'text-green-600 bg-green-50 border-green-200',
-        icon: CheckCircle,
-      };
-    case 'COMPLETE':
-      return {
-        label: 'Complete',
-        color: 'text-green-600 bg-green-50 border-green-200',
-        icon: CheckCircle,
-      };
-    case 'ERROR':
-      return {
-        label: 'Error',
-        color: 'text-red-600 bg-red-50 border-red-200',
-        icon: AlertCircle,
-      };
-    default:
-      return {
-        label: status,
-        color: 'text-gray-600 bg-gray-50 border-gray-200',
-        icon: Clock,
-      };
-  }
-};
-
 export const EntryCard: React.FC<EntryCardProps> = ({
   entry,
   projects,
   currentUserId,
-  onOpenChat,
+  onOpen,
   onDelete,
   onToggleArchive,
   onEditMetadata,
-  onViewTimestamps,
-  onEditTranscript,
   onMoveEntry,
 }) => {
   const [isUpdatingArchive, setIsUpdatingArchive] = useState(false);
-  const statusInfo = getStatusInfo(entry.status);
-  const StatusIcon = statusInfo.icon;
   const canChat = entry.status === 'READY' && entry.transcript;
   const canToggleArchive = entry.status === 'READY';
   const hasMetadata = !!(entry.speakers || entry.additional_context);
@@ -132,24 +90,8 @@ export const EntryCard: React.FC<EntryCardProps> = ({
 
   return (
     <div className="flex flex-col rounded-lg border border-gray-200 bg-white transition-shadow hover:shadow-md sm:flex-row">
-      {/* Main content */}
-      <div
-        className={`flex-1 min-w-0 p-4 ${canChat ? 'cursor-pointer' : ''}`}
-        onClick={canChat ? () => onOpenChat(entry) : undefined}
-        onKeyDown={
-          canChat
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onOpenChat(entry);
-                }
-              }
-            : undefined
-        }
-        role={canChat ? 'button' : undefined}
-        tabIndex={canChat ? 0 : undefined}
-        aria-label={canChat ? `Open chat for ${entry.title}` : undefined}
-      >
+      {/* Main content: the title's link covers it all, so a click anywhere opens the page */}
+      <div className="relative min-w-0 flex-1 p-4">
         {/* Header */}
         <div className="flex items-center space-x-2 mb-3">
           {entry.source_type === 'upload' ? (
@@ -158,18 +100,32 @@ export const EntryCard: React.FC<EntryCardProps> = ({
             <Link className="h-4 w-4 text-gray-400 flex-shrink-0" />
           )}
           <h3 className="font-medium text-gray-900 truncate" title={entry.title}>
-            {entry.title}
+            <a
+              href={pathForRoute({ kind: 'entry', entryId: entry.id })}
+              onClick={(event) => {
+                // A new tab or window (modifier keys, middle click) goes the browser's way.
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                onOpen(entry);
+              }}
+              className="rounded-sm after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:text-primary-700 focus:outline-none focus-visible:after:ring-2 focus-visible:after:ring-primary-500"
+            >
+              {entry.title}
+            </a>
           </h3>
         </div>
 
         {/* Status */}
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusInfo.color}`}
-          >
-            <StatusIcon className="h-3 w-3 mr-1" />
-            {statusInfo.label}
-          </span>
+          <EntryStatusBadge status={entry.status} />
           {project && (
             <span
               className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-medium text-gray-600"
@@ -241,7 +197,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onViewTimestamps(entry);
+              onOpen(entry, { panel: 'transcript' });
             }}
             className={`${railButton} text-gray-400 hover:text-primary-600`}
             title="Play audio"
@@ -251,16 +207,15 @@ export const EntryCard: React.FC<EntryCardProps> = ({
           </button>
         )}
 
-        {onEditTranscript && perms.canEdit && isTranscriptEditable(entry) && (
+        {perms.canEdit && isTranscriptEditable(entry) && (
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onEditTranscript(entry);
+              onOpen(entry, { panel: 'transcript', editTranscript: true });
             }}
             className={`${railButton} text-gray-400 hover:text-primary-600`}
             title="Edit transcript"
             aria-label="Edit transcript"
-            aria-haspopup="dialog"
           >
             <PenLine className="h-4 w-4" />
           </button>
@@ -310,7 +265,7 @@ export const EntryCard: React.FC<EntryCardProps> = ({
 
         {canChat && (
           <button
-            onClick={() => onOpenChat(entry)}
+            onClick={() => onOpen(entry, { panel: 'chat' })}
             className={`${railButton} ml-auto border border-primary-200 bg-primary-50 text-primary-600 hover:bg-primary-100 sm:ml-0 sm:mt-auto`}
             title="Chat with transcript"
             aria-label="Chat with transcript"
