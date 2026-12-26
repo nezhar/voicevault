@@ -1,5 +1,5 @@
 import React from 'react';
-import { EntryCard } from './EntryCard';
+import { EntryCard, OpenEntryOptions } from './EntryCard';
 import { Entry, Project } from '../types';
 import { Loader2 } from 'lucide-react';
 
@@ -12,12 +12,10 @@ interface EntryListProps {
   projects: Project[];
   currentUserId?: string;
   onRefresh: () => void;
-  onOpenChat: (entry: Entry) => void;
+  onOpen: (entry: Entry, options?: OpenEntryOptions) => void;
   onDelete: (entry: Entry) => void;
   onToggleArchive: (entry: Entry, archived: boolean) => Promise<void>;
   onEditMetadata: (entry: Entry) => void;
-  onViewTimestamps: (entry: Entry) => void;
-  onEditTranscript?: (entry: Entry) => void;
   onMoveEntry: (entry: Entry) => void;
   onLoadMore: () => void;
   isSearching?: boolean;
@@ -32,12 +30,10 @@ export const EntryList: React.FC<EntryListProps> = ({
   projects,
   currentUserId,
   onRefresh,
-  onOpenChat,
+  onOpen,
   onDelete,
   onToggleArchive,
   onEditMetadata,
-  onViewTimestamps,
-  onEditTranscript,
   onMoveEntry,
   onLoadMore,
   isSearching = false,
@@ -90,12 +86,10 @@ export const EntryList: React.FC<EntryListProps> = ({
             entry={entry}
             projects={projects}
             currentUserId={currentUserId}
-            onOpenChat={onOpenChat}
+            onOpen={onOpen}
             onDelete={onDelete}
             onToggleArchive={onToggleArchive}
             onEditMetadata={onEditMetadata}
-            onViewTimestamps={onViewTimestamps}
-            onEditTranscript={onEditTranscript}
             onMoveEntry={onMoveEntry}
           />
         ))}

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { ChatInterface } from './ChatInterface';
+import { ChatPanel } from './ChatPanel';
 import { resetModelsCache } from '../hooks/useModels';
 import { ModelsResponse } from '../types';
 
@@ -53,7 +53,7 @@ const readyEntry = {
   updated_at: '2026-04-03T10:00:00Z',
 };
 
-describe('ChatInterface prompt templates', () => {
+describe('ChatPanel prompt templates', () => {
   beforeEach(() => {
     getPromptTemplates.mockResolvedValue([
       {
@@ -74,7 +74,7 @@ describe('ChatInterface prompt templates', () => {
   });
 
   it('supports preview, prefill, and immediate send for prompt templates', async () => {
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
 
     await waitFor(() => {
       expect(screen.getByText('Action items')).toBeInTheDocument();
@@ -110,7 +110,7 @@ describe('ChatInterface prompt templates', () => {
   });
 });
 
-describe('ChatInterface progress on long transcripts', () => {
+describe('ChatPanel progress on long transcripts', () => {
   beforeEach(() => {
     getPromptTemplates.mockResolvedValue([]);
   });
@@ -124,7 +124,7 @@ describe('ChatInterface progress on long transcripts', () => {
         finish = resolve;
       });
     });
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Who decided?' } });
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
@@ -146,7 +146,7 @@ describe('ChatInterface progress on long transcripts', () => {
       report = onProgress;
       return new Promise(() => undefined);
     });
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Summary?' } });
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
@@ -156,13 +156,13 @@ describe('ChatInterface progress on long transcripts', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('cancels a pending answer when the chat is closed', async () => {
+  it('cancels a pending answer when the chat goes away', async () => {
     let signal: AbortSignal | undefined;
     chatWithEntry.mockImplementation((_id, _data, _onProgress, abortSignal) => {
       signal = abortSignal;
       return new Promise(() => undefined);
     });
-    const { unmount } = render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    const { unmount } = render(<ChatPanel entry={readyEntry} />);
 
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Long one?' } });
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
@@ -173,7 +173,7 @@ describe('ChatInterface progress on long transcripts', () => {
   });
 });
 
-describe('ChatInterface model choice', () => {
+describe('ChatPanel model choice', () => {
   beforeEach(() => {
     getPromptTemplates.mockResolvedValue([]);
     chatWithEntry.mockReset();
@@ -193,7 +193,7 @@ describe('ChatInterface model choice', () => {
   };
 
   it('offers no choice for a single model, but names it under the answer', async () => {
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
     await waitFor(() => expect(listModels).toHaveBeenCalled());
     expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
 
@@ -204,7 +204,7 @@ describe('ChatInterface model choice', () => {
 
   it('sends the picked model, names it under the answer and keeps it for next time', async () => {
     listModels.mockResolvedValue(twoModels);
-    const { unmount } = render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    const { unmount } = render(<ChatPanel entry={readyEntry} />);
 
     const select = await screen.findByRole('combobox', { name: 'Model' });
     expect(select).toHaveValue('llama-small');
@@ -216,14 +216,14 @@ describe('ChatInterface model choice', () => {
     expect(screen.getByTitle('Model that wrote this answer')).toHaveTextContent('Llama big');
 
     unmount();
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
     expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('llama-big');
   });
 
   it('falls back to the default when the remembered model is no longer offered', async () => {
     localStorage.setItem('voicevault.model.llm', 'retired-model');
     listModels.mockResolvedValue(twoModels);
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
 
     expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('llama-small');
     await ask('Who decided?');
@@ -233,11 +233,37 @@ describe('ChatInterface model choice', () => {
   it('chats with the server default when the model list cannot be loaded', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     listModels.mockRejectedValue(new Error('offline'));
-    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    render(<ChatPanel entry={readyEntry} />);
     await waitFor(() => expect(listModels).toHaveBeenCalled());
 
     await ask('Who decided?');
     expect(chatWithEntry.mock.calls[0][1].model).toBeUndefined();
     expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatPanel beside an entry that changes', () => {
+  beforeEach(() => {
+    getPromptTemplates.mockResolvedValue([]);
+    chatWithEntry.mockResolvedValue({ message: 'Ana decided.', timestamp: '2026-04-03T10:00:00Z' });
+  });
+
+  it('keeps the conversation through corrections and a new title, not for another entry', async () => {
+    const { rerender } = render(<ChatPanel entry={readyEntry} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Who decided?' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await screen.findByText('Ana decided.');
+
+    rerender(
+      <ChatPanel
+        entry={{ ...readyEntry, title: 'Q3 review', transcript: 'Corrected transcript content' }}
+      />,
+    );
+    expect(screen.getByText('Ana decided.')).toBeInTheDocument();
+    expect(screen.getByText('Who decided?')).toBeInTheDocument();
+
+    rerender(<ChatPanel entry={{ ...readyEntry, id: 'entry-2', title: 'Kickoff' }} />);
+    await waitFor(() => expect(screen.queryByText('Ana decided.')).not.toBeInTheDocument());
+    expect(screen.getByText(/content from "Kickoff"/)).toBeInTheDocument();
   });
 });

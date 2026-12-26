@@ -10,22 +10,22 @@ import {
   isTranscriptEditable,
 } from '../types';
 import { errorFrom } from '../utils/errors';
-import { transcribedWith } from '../utils/models';
-import { SubtitleDownloadButton } from './SubtitleDownloadButton';
+import { centerWithin } from '../utils/scroll';
 import { useConfirm } from '../hooks/useConfirm';
-import { Button } from './ui/Button';
-import { Modal } from './ui/Modal';
 
-interface TranscriptTimestampModalProps {
+/** Resolves true when the view may go away: no save running, no failed line kept. */
+export type LeaveGuard = () => Promise<boolean>;
+
+interface TranscriptViewProps {
   entry: Entry;
-  isOpen: boolean;
-  onClose: () => void;
   // The caller may edit the transcript (editor role and entries.edit).
   canEdit?: boolean;
   // Open straight in edit mode.
   startEditing?: boolean;
   // A line was saved: the entry's transcript changed.
   onTranscriptChanged?: (entryId: string) => void;
+  // Set while editing, so the page can wait for saves before it navigates away.
+  leaveGuardRef?: React.MutableRefObject<LeaveGuard | null>;
 }
 
 type TranscriptLineKind = 'word' | 'segment';
@@ -47,7 +47,7 @@ const LINE_MAX_DURATION_SECONDS = 10;
 const LINE_MAX_WORDS = 18;
 const SENTENCE_END = /[.!?…]["')\]]?$/;
 
-// Window during which scroll events triggered by our own scrollIntoView call
+// Window during which scroll events triggered by our own centerWithin call
 // should be ignored — anything later is a real user interaction.
 const PROGRAMMATIC_SCROLL_GRACE_MS = 250;
 
@@ -153,13 +153,13 @@ const LineField: React.FC<React.TextareaHTMLAttributes<HTMLTextAreaElement> & { 
   return <textarea ref={ref} rows={1} {...props} />;
 };
 
-export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> = ({
+/** The audio player and the transcript, read-only or line by line in edit mode. */
+export const TranscriptView: React.FC<TranscriptViewProps> = ({
   entry,
-  isOpen,
-  onClose,
   canEdit = false,
   startEditing = false,
   onTranscriptChanged,
+  leaveGuardRef,
 }) => {
   const { confirm, confirmDialog } = useConfirm();
   const lines = useMemo<TranscriptLine[]>(() => {
@@ -178,6 +178,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lineRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const programmaticScrollUntilRef = useRef(0);
 
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
@@ -189,7 +190,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
   // Edit mode works on the server's lines: each one is saved on its own and
   // stored as an annotation.
   const editable = canEdit && isTranscriptEditable(entry);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [editLines, setEditLines] = useState<EditableLine[] | null>(null);
   const [editTimed, setEditTimed] = useState(false);
   const [linesLoading, setLinesLoading] = useState(false);
@@ -219,11 +220,9 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     [isEditing, timedEditLines, lines, currentTime],
   );
 
-  // Load the audio blob when the modal opens. Skip the request entirely if the
-  // entry has no audio attached yet.
+  // Load the audio blob for this entry. Skip the request entirely if the entry
+  // has no audio attached yet.
   useEffect(() => {
-    if (!isOpen) return;
-
     setAudioUrl(null);
     setAudioError(null);
     setCurrentTime(0);
@@ -264,9 +263,9 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       cancelled = true;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-    // startEditing only matters when the dialog opens.
+    // startEditing only matters when another entry is shown.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, entry.id, entry.has_audio]);
+  }, [entry.id, entry.has_audio]);
 
   const loadEditLines = useCallback(async (): Promise<EditableLine[] | null> => {
     setLinesLoading(true);
@@ -285,8 +284,8 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
   }, [entry.id]);
 
   useEffect(() => {
-    if (isOpen && isEditing && editLines === null) void loadEditLines();
-  }, [isOpen, isEditing, editLines, loadEditLines]);
+    if (isEditing && editLines === null) void loadEditLines();
+  }, [isEditing, editLines, loadEditLines]);
 
   // Reset line refs when the line set changes so we don't keep stale entries.
   useEffect(() => {
@@ -303,7 +302,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     const el = (isEditing ? editLineRefs : lineRefs).current[activeLineIndex];
     if (!el) return;
     programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    centerWithin(scrollRef.current, el);
   }, [activeLineIndex, autoScroll, isEditing, focusedLine]);
 
   const handleTranscriptScroll = useCallback(() => {
@@ -341,7 +340,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
         const el = (isEditing ? editLineRefs : lineRefs).current[activeLineIndex];
         if (el) {
           programmaticScrollUntilRef.current = Date.now() + PROGRAMMATIC_SCROLL_GRACE_MS;
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          centerWithin(scrollRef.current, el);
         }
       }
       return next;
@@ -420,7 +419,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     line: EditableLine,
   ) => {
     if (event.key === 'Escape') {
-      // Keeps the dialog open: Escape undoes the draft, a second one closes.
+      // Escape undoes the draft (and, in a dialog, keeps it open).
       event.preventDefault();
       event.stopPropagation();
       discardOnBlurRef.current = true;
@@ -477,10 +476,17 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     setEditing(false);
   };
 
-  const handleClose = async () => {
-    if (isEditing && !(await settleEdits())) return;
-    onClose();
-  };
+  // Leaving the page settles edits the way "Done editing" does.
+  useEffect(() => {
+    if (!leaveGuardRef) return;
+    leaveGuardRef.current = isEditing ? settleEdits : null;
+  });
+  useEffect(
+    () => () => {
+      if (leaveGuardRef) leaveGuardRef.current = null;
+    },
+    [leaveGuardRef],
+  );
 
   const handleLineBlur = (event: React.FocusEvent<HTMLTextAreaElement>, line: EditableLine) => {
     setFocusedLine(null);
@@ -491,57 +497,8 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     void saveLine(line, event.currentTarget.value);
   };
 
-  const transcriptStats = (() => {
-    if (entry.transcript_words && entry.transcript_words.length > 0) {
-      return `${entry.transcript_words.length.toLocaleString()} words`;
-    }
-    if (entry.transcript_segments && entry.transcript_segments.length > 0) {
-      return `${entry.transcript_segments.length.toLocaleString()} segments`;
-    }
-    return null;
-  })();
-  const transcription = transcribedWith(entry);
-
   return (
-    <Modal
-      open={isOpen}
-      onClose={() => void handleClose()}
-      title={
-        <>
-          {entry.has_audio ? 'Audio player' : 'Transcript'}
-          {entry.transcript_edited && (
-            <span
-              className="ml-2 inline-flex items-center rounded-full border border-warning-200 bg-warning-50 px-2 py-0.5 align-middle text-xs font-medium text-warning-700"
-              title="The transcript has manual corrections"
-            >
-              Edited
-            </span>
-          )}
-        </>
-      }
-      description={
-        <span className="block truncate" title={entry.title}>
-          {entry.title}
-          {transcriptStats && <span className="ml-2 text-gray-400">• {transcriptStats}</span>}
-          {transcription && (
-            <span className="ml-2 text-gray-400" title="ASR provider and model of this transcript">
-              • {transcription}
-            </span>
-          )}
-        </span>
-      }
-      size="3xl"
-      closeLabel={entry.has_audio ? 'Close audio player' : 'Close transcript'}
-      bodyClassName="flex min-h-0 flex-1 flex-col"
-      footer={
-        <>
-          <SubtitleDownloadButton entry={entry} />
-          <Button className="ml-auto" onClick={() => void handleClose()}>
-            Close
-          </Button>
-        </>
-      }
-    >
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-3 border-b border-gray-200 bg-gray-50 px-4 py-3 sm:px-6">
         {!entry.has_audio ? (
           isEditing ? null : (
@@ -629,6 +586,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       </div>
 
       <div
+        ref={scrollRef}
         onScroll={handleTranscriptScroll}
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
       >
@@ -813,7 +771,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
             <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
               Timestamps aren't available for this transcript — only the text is shown below, and it
               can't be downloaded as subtitles. To add timestamps, use “Regenerate transcript on
-              save” in the entry's metadata.
+              save” in the entry's details.
             </div>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-gray-800">
               {entry.transcript}
@@ -828,6 +786,6 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
         )}
       </div>
       {confirmDialog}
-    </Modal>
+    </div>
   );
 };

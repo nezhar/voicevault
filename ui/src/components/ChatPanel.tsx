@@ -1,18 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, FileText, AlertCircle, Eye, EyeOff, Copy, Check } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
+import { Send, AlertCircle, Copy, Check } from 'lucide-react';
 import { Entry, ChatMessage, ChatProgress, PromptTemplate } from '../types';
 import { entryApi } from '../services/api';
 import { PromptTemplatePreviewModal } from './PromptTemplatePreviewModal';
-import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 import { useCan } from '../hooks/useCan';
 import { modelLabel, useModelPreference } from '../hooks/useModels';
+import { Markdown } from './Markdown';
 import { ModelSelect } from './ModelSelect';
-import { Modal } from './ui/Modal';
+import { scrollToEnd } from '../utils/scroll';
 
-interface ChatInterfaceProps {
+interface ChatPanelProps {
   entry: Entry;
-  onClose: () => void;
 }
 
 interface Message {
@@ -27,7 +25,8 @@ interface Message {
 const templateButton =
   'rounded-md px-3 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:py-1.5';
 
-export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) => {
+/** A conversation about one entry's transcript; it lasts while the panel is mounted. */
+export const ChatPanel: React.FC<ChatPanelProps> = ({ entry }) => {
   const can = useCan();
   const canChat = can('entries.chat', entry.project_id);
   const canUseTemplates = can('templates.use');
@@ -42,44 +41,41 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   const [isLoadingTemplates, setIsLoadingTemplates] = useState(false);
   const [promptTemplatesError, setPromptTemplatesError] = useState<string | null>(null);
   const [previewTemplate, setPreviewTemplate] = useState<PromptTemplate | null>(null);
-  const [showTranscript, setShowTranscript] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
-  const [transcriptCopied, setTranscriptCopied] = useState(false);
   const {
     models,
     choice: llmChoice,
     model: llmModel,
     setModel: setLlmModel,
   } = useModelPreference('llm');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   // Closing the chat cancels a pending answer, and with it the LLM calls left.
   const pendingChat = useRef<AbortController | null>(null);
   useEffect(() => () => pendingChat.current?.abort(), []);
 
   // Check if entry is ready for chat
-  const isEntryReady = entry.status === 'READY' && entry.transcript;
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
+  const isEntryReady = entry.status === 'READY' && !!entry.transcript;
+  const title = useRef(entry.title);
+  title.current = entry.title;
 
   useEffect(() => {
-    scrollToBottom();
+    scrollToEnd(messagesRef.current);
   }, [messages]);
 
-  // Initialize chat with welcome message
+  // A new conversation for each entry, and when its transcript becomes ready (again,
+  // after retranscription). Corrections and a new title keep the conversation.
   useEffect(() => {
     if (isEntryReady) {
       setMessages([
         {
           id: '1',
-          content: `Hi! I'm ready to help you analyze the content from "${entry.title}". You can ask me questions about the transcript, request summaries, or explore specific topics mentioned in the audio.`,
+          content: `Hi! I'm ready to help you analyze the content from "${title.current}". You can ask me questions about the transcript, request summaries, or explore specific topics mentioned in the audio.`,
           sender: 'assistant',
           timestamp: new Date(),
         },
       ]);
     }
-  }, [entry.title, isEntryReady]);
+  }, [entry.id, isEntryReady]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -246,14 +242,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
     }
   };
 
-  const handleCopyTranscript = async () => {
-    if (!entry.transcript) return;
-    if (await writeToClipboard(entry.transcript)) {
-      setTranscriptCopied(true);
-      setTimeout(() => setTranscriptCopied(false), 2000);
-    }
-  };
-
   const suggestedQuestions = [
     'What are the key points?',
     'Summarize this content',
@@ -264,81 +252,9 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   ];
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      title={
-        <span className="block truncate" title={entry.title}>
-          {entry.title}
-        </span>
-      }
-      description={`Chat about this content • ${entry.transcript?.length || 0} characters`}
-      headerExtra={
-        entry.transcript && (
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <button
-              onClick={() => setShowTranscript(!showTranscript)}
-              className="inline-flex items-center px-2 py-1 text-xs text-primary-600 hover:text-primary-700 hover:bg-primary-50 rounded transition-colors"
-              title={showTranscript ? 'Hide transcript' : 'View transcript'}
-            >
-              {showTranscript ? (
-                <>
-                  <EyeOff className="h-3 w-3 mr-1" />
-                  Hide
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3 w-3 mr-1" />
-                  View
-                </>
-              )}
-            </button>
-            <button
-              onClick={handleCopyTranscript}
-              aria-label="Copy transcript to clipboard"
-              className={`inline-flex items-center px-2 py-1 text-xs rounded transition-colors ${
-                transcriptCopied
-                  ? 'text-green-700 bg-green-50 hover:bg-green-100'
-                  : 'text-primary-600 hover:text-primary-700 hover:bg-primary-50'
-              }`}
-              title={transcriptCopied ? 'Copied!' : 'Copy transcript to clipboard'}
-            >
-              {transcriptCopied ? (
-                <>
-                  <Check className="h-3 w-3 mr-1" />
-                  Copied!
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3 w-3 mr-1" />
-                  Copy
-                </>
-              )}
-            </button>
-            <SubtitleDownloadButton entry={entry} variant="compact" />
-          </div>
-        )
-      }
-      icon={FileText}
-      size="4xl"
-      tall
-      // Closing ends the conversation: only Escape or the close button do that.
-      closeOnBackdrop={false}
-      closeLabel="Close chat"
-      bodyClassName="flex min-h-0 flex-1 flex-col"
-    >
-      {/* Transcript Display */}
-      {showTranscript && entry.transcript && (
-        <div className="border-b border-gray-200 bg-gray-50">
-          <div className="max-h-48 overflow-y-auto p-3 sm:p-4">
-            <h4 className="text-sm font-medium text-gray-900 mb-2">Transcript</h4>
-            <div className="text-sm text-gray-700 whitespace-pre-wrap">{entry.transcript}</div>
-          </div>
-        </div>
-      )}
-
+    <div className="flex min-h-0 flex-1 flex-col">
       {/* Messages */}
-      <div className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+      <div ref={messagesRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
         {!isEntryReady ? (
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
@@ -374,56 +290,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                     {message.sender === 'user' ? (
                       <p className="whitespace-pre-wrap">{message.content}</p>
                     ) : (
-                      <ReactMarkdown
-                        components={{
-                          // Custom styling for markdown elements
-                          p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                          ul: ({ children }) => (
-                            <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
-                          ),
-                          ol: ({ children }) => (
-                            <ol className="list-decimal list-inside mb-2 space-y-1">{children}</ol>
-                          ),
-                          li: ({ children }) => <li className="mb-1">{children}</li>,
-                          strong: ({ children }) => (
-                            <strong className="font-semibold">{children}</strong>
-                          ),
-                          em: ({ children }) => <em className="italic">{children}</em>,
-                          code: ({ children, className }) => {
-                            const content = String(children);
-                            const isBlockCode = Boolean(className) || content.includes('\n');
-
-                            if (!isBlockCode) {
-                              return (
-                                <code className="bg-gray-200 text-gray-800 px-1 py-0.5 rounded text-xs font-mono">
-                                  {children}
-                                </code>
-                              );
-                            }
-                            return (
-                              <pre className="bg-gray-800 text-green-400 p-2 rounded text-xs overflow-x-auto my-2">
-                                <code>{children}</code>
-                              </pre>
-                            );
-                          },
-                          blockquote: ({ children }) => (
-                            <blockquote className="border-l-4 border-gray-300 pl-4 italic my-2">
-                              {children}
-                            </blockquote>
-                          ),
-                          h1: ({ children }) => (
-                            <h1 className="text-lg font-bold mb-2">{children}</h1>
-                          ),
-                          h2: ({ children }) => (
-                            <h2 className="text-base font-bold mb-2">{children}</h2>
-                          ),
-                          h3: ({ children }) => (
-                            <h3 className="text-sm font-bold mb-2">{children}</h3>
-                          ),
-                        }}
-                      >
-                        {message.content}
-                      </ReactMarkdown>
+                      <Markdown>{message.content}</Markdown>
                     )}
                   </div>
                   <div
@@ -493,8 +360,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
             )}
           </>
         )}
-
-        <div ref={messagesEndRef} />
       </div>
 
       {/* Input */}
@@ -637,6 +502,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         title={previewTemplate?.label ?? 'Prompt template preview'}
         onClose={() => setPreviewTemplate(null)}
       />
-    </Modal>
+    </div>
   );
 };

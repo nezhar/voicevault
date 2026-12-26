@@ -292,8 +292,9 @@ curl -OJ -H "Authorization: Bearer $TOKEN" \
 A transcript is edited one line at a time, and every change is stored as an
 annotation next to the ASR output, which is kept unchanged. The final version
 (ASR output with the current edits) is what the entry returns and what chat,
-summaries, subtitles, search and MCP use. The dashboard's player has the editor:
-"Edit transcript" in the player, or the pen on an entry card.
+summaries, subtitles, search and MCP use. The dashboard's entry page has the
+editor: "Edit transcript" above the transcript, or the pen on an entry card. Its
+History tab lists every saved edit, word by word.
 
 Lines come from the ASR output: one per segment; without segments, words grouped
 like the player groups them; without timestamps (a pasted transcript), a

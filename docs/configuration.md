@@ -560,11 +560,12 @@ ASR_MODELS='["universal-2", {"id": "assemblyai-stt-3-7,universal-2", "label": "B
   transcribed it in `transcription_provider` and `transcription_model`
   (`transcription_model` stays empty for `whisper_asr`, whose server picks the model
   at startup, so `ASR_MODELS` has no effect there).
-- In the UI the LLM picker sits above the chat's message box; the ASR picker is in
-  the add-entry form (upload and URL) and in "Edit entry details" once "Regenerate
-  transcript" is ticked. The browser remembers each pick; a model taken off the list
-  falls back to the default. Each chat answer names its model, and the transcript
-  dialog names the provider and model of the transcript.
+- In the UI the LLM picker sits above the chat's message box and in the entry page's
+  Summary tab; the ASR picker is in the add-entry form (upload and URL) and in "Edit
+  entry details" once "Regenerate transcript" is ticked. The browser remembers each
+  pick; a model taken off the list falls back to the default. Each chat answer and
+  summary names its model, and the entry page's Details tab names the provider and
+  model of the transcript.
 - All models of a list run on the one configured endpoint (`LLM_BASE_URL`) or
   provider (`ASR_PROVIDER`).
 - The API and `worker-asr` both read `ASR_MODELS`. Should the worker's list lack a

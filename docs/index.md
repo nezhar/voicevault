@@ -18,6 +18,7 @@ graph LR
 - Pluggable ASR provider: Groq (Whisper), self-hosted Whisper, or any OpenAI-compatible transcription endpoint
 - Any OpenAI-compatible LLM endpoint: Groq, Cerebras, Nebius, OpenAI, Ollama, and more
 - Transcript editor: correct the transcript while the audio plays; every change is kept as an annotation and the corrected text is what chat, summaries and subtitles use
+- Entry pages: every entry at its own address, the transcript and player beside chat, summary, details and edit history
 - Interactive chat: ask questions about any transcript in natural language
 - AI summarisation of conversations and meetings
 - Prompt template management for consistent LLM behaviour

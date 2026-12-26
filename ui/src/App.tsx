@@ -12,7 +12,9 @@ import { useToast } from './hooks/useToast';
 import { entryApi, projectApi } from './services/api';
 import { useAuth } from './context/AuthContext';
 import { can, canAnywhere } from './utils/capabilities';
-import { Route, useRoute } from './hooks/useRoute';
+import { ListRoute, Route, isListRoute, useRoute } from './hooks/useRoute';
+import type { OpenEntryOptions } from './components/EntryCard';
+import type { LeaveGuard } from './components/TranscriptView';
 import {
   Entry,
   Project,
@@ -20,7 +22,6 @@ import {
   PromptTemplateCreate,
   PromptTemplateUpdate,
   SystemPrompt,
-  entryPermissions,
 } from './types';
 import 'highlight.js/styles/github.css';
 
@@ -29,17 +30,12 @@ import 'highlight.js/styles/github.css';
 const EntryForm = lazy(() =>
   import('./components/EntryForm').then((module) => ({ default: module.EntryForm })),
 );
-const ChatInterface = lazy(() =>
-  import('./components/ChatInterface').then((module) => ({ default: module.ChatInterface })),
+const EntryPage = lazy(() =>
+  import('./components/EntryPage').then((module) => ({ default: module.EntryPage })),
 );
 const EntryMetadataModal = lazy(() =>
   import('./components/EntryMetadataModal').then((module) => ({
     default: module.EntryMetadataModal,
-  })),
-);
-const TranscriptTimestampModal = lazy(() =>
-  import('./components/TranscriptTimestampModal').then((module) => ({
-    default: module.TranscriptTimestampModal,
   })),
 );
 const MoveToProjectModal = lazy(() =>
@@ -118,6 +114,14 @@ const inTurn = <T,>(turn: { current: Promise<unknown> }, task: () => Promise<T>)
 
 const quoted = (entry: Entry) => <span className="font-medium">“{entry.title}”</span>;
 
+// The entry page's way back names the list it returns to.
+const backLabelFor = (route: ListRoute, projects: Project[]) =>
+  route.kind === 'mine'
+    ? 'My entries'
+    : route.kind === 'project'
+      ? (projects.find((project) => project.id === route.projectId)?.name ?? 'Project')
+      : 'All entries';
+
 function App() {
   return (
     <ToastProvider>
@@ -143,7 +147,6 @@ function AppShell() {
   const [systemPromptsLoading, setSystemPromptsLoading] = useState(false);
   const [systemPromptsError, setSystemPromptsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedEntry, setSelectedEntry] = useState<Entry | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -152,12 +155,23 @@ function AppShell() {
   const [isAddEntryOpen, setIsAddEntryOpen] = useState(false);
   const [isTemplateManagerOpen, setIsTemplateManagerOpen] = useState(false);
   const [metadataEntry, setMetadataEntry] = useState<Entry | null>(null);
-  const [timestampEntry, setTimestampEntry] = useState<Entry | null>(null);
-  const [timestampEditing, setTimestampEditing] = useState(false);
   const [movingEntry, setMovingEntry] = useState<Entry | null>(null);
   const [entryFilter, setEntryFilter] = useState<EntryFilter>('active');
   const isArchivedView = entryFilter === 'archived';
-  const { route: view, navigate } = useRoute();
+  // Set by the transcript editor on an entry page: waits for running saves first.
+  // Leaving through the app (go) and through Back/Forward (useRoute) both ask it.
+  const leaveGuard = useRef<LeaveGuard | null>(null);
+  const { route: view, navigate } = useRoute(leaveGuard);
+  // The list an entry page goes back to, kept as it was loaded (pages, scroll position)
+  // while the page is open.
+  const lastListRoute = useRef<ListRoute>(isListRoute(view) ? view : { kind: 'all' });
+  if (isListRoute(view)) lastListRoute.current = view;
+  const listScrollY = useRef(0);
+  const loadedListKey = useRef<string | null>(null);
+  const cameFromEntry = useRef(false);
+  // Entries the entry page took out of a list (archived there, say), by id, with
+  // that list's key: an undo on the page puts them back.
+  const takenOut = useRef(new Map<string, string>());
   const [projects, setProjects] = useState<Project[]>([]);
   // Distinguishes "not a member" from "the project list has not arrived yet".
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -209,7 +223,7 @@ function AppShell() {
   const fetchEntries = useCallback(
     async (currentPage: number = 1, append: boolean = false) => {
       // The admin view renders its own data; entries are irrelevant there.
-      if (view.kind === 'admin' || view.kind === 'tokens' || view.kind === 'oauth-consent') {
+      if (!isListRoute(view)) {
         setLoading(false);
         return;
       }
@@ -225,6 +239,7 @@ function AppShell() {
             view.kind === 'mine',
           );
           const key = listKeyOf(view, isArchivedView, searchQuery);
+          loadedListKey.current = key;
           const pending = pendingDeletes.current;
           response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
           // Pending deletions on pages loaded before (or not yet) still count there.
@@ -299,13 +314,26 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (isAuthenticated) {
-      setLoading(true);
-      setPage(1);
-      setAutoRefreshEnabled(!isArchivedView && !searchQuery);
-      fetchEntries(1, false);
+    if (!isAuthenticated) return;
+    if (view.kind === 'entry') {
+      cameFromEntry.current = true;
+      return;
     }
-  }, [searchQuery, isAuthenticated, fetchEntries, isArchivedView]);
+    const back = cameFromEntry.current;
+    cameFromEntry.current = false;
+    // Back from an entry page to the list it came from: as it was, refreshed in place.
+    if (back && listKeyOf(view, isArchivedView, searchQuery) === loadedListKey.current) {
+      window.requestAnimationFrame(() => window.scrollTo(0, listScrollY.current));
+      if (page === 1) fetchEntries(1, false);
+      return;
+    }
+    setLoading(true);
+    setPage(1);
+    setAutoRefreshEnabled(!isArchivedView && !searchQuery);
+    fetchEntries(1, false);
+    // page only matters on the way back; a new page loads through handleLoadMore.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, isAuthenticated, fetchEntries, isArchivedView, view]);
 
   useEffect(() => {
     // Only the configurator needs the full list; the chat panel fetches the
@@ -342,12 +370,40 @@ function AppShell() {
     setIsAddEntryOpen(false);
   };
 
-  const handleOpenChat = (entry: Entry) => {
-    setSelectedEntry(entry);
+  // Resolves false when the transcript editor kept the user on the page.
+  const go = async (next: Route): Promise<boolean> => {
+    if (leaveGuard.current && !(await leaveGuard.current())) return false;
+    navigate(next);
+    return true;
   };
 
-  const handleCloseChat = () => {
-    setSelectedEntry(null);
+  const handleOpenEntry = (entry: Entry, options: OpenEntryOptions = {}) => {
+    listScrollY.current = window.scrollY;
+    navigate({ kind: 'entry', entryId: entry.id, ...options });
+  };
+
+  // The entry page changed an entry: the list it returns to shows the change.
+  const handleEntryChanged = (updated: Entry) => {
+    const list = lastListRoute.current;
+    const key = listKeyOf(list, isArchivedViewRef.current, searchQueryRef.current);
+    const listed = entriesRef.current.some((entry) => entry.id === updated.id);
+    if (!listed && takenOut.current.get(updated.id) !== key) return;
+    const fits =
+      updated.archived === isArchivedViewRef.current &&
+      (list.kind !== 'project' || updated.project_id === list.projectId);
+    if (fits) {
+      takenOut.current.delete(updated.id);
+      setEntries((prev) =>
+        listed
+          ? prev.map((entry) => (entry.id === updated.id ? updated : entry))
+          : insertInOrder(prev, updated),
+      );
+      if (!listed) setTotal((count) => count + 1);
+    } else if (listed) {
+      takenOut.current.set(updated.id, key);
+      setEntries((prev) => prev.filter((entry) => entry.id !== updated.id));
+      setTotal((count) => Math.max(count - 1, 0));
+    }
   };
 
   const handleLogout = async () => {
@@ -361,7 +417,6 @@ function AppShell() {
     setPromptTemplatesError(null);
     setSystemPrompts([]);
     setSystemPromptsError(null);
-    setSelectedEntry(null);
     setPage(1);
     setSearchQuery('');
     setIsAddEntryOpen(false);
@@ -418,13 +473,16 @@ function AppShell() {
     return pending.request;
   };
 
-  const handleDeleteEntry = (entry: Entry) => {
+  // fromList: the list a deletion on an entry page returns to.
+  const handleDeleteEntry = (entry: Entry, fromList?: string) => {
     if (pendingDeletes.current.has(entry.id)) return;
-    const deletedFrom = listKeyRef.current;
-    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
-    setTotal((prev) => Math.max(prev - 1, 0));
-    if (selectedEntry?.id === entry.id) {
-      setSelectedEntry(null);
+    // An entry opened from a link may not be in that list: then nothing there changes,
+    // and an undo or a failure reloads whatever list is shown instead of adding it.
+    const listed = entriesRef.current.some((current) => current.id === entry.id);
+    const deletedFrom = listed ? (fromList ?? listKeyRef.current) : `unlisted:${entry.id}`;
+    if (listed) {
+      setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+      setTotal((prev) => Math.max(prev - 1, 0));
     }
 
     const toastId = toast.show({
@@ -448,8 +506,16 @@ function AppShell() {
       entry,
       toastId,
       deletedFrom,
-      lists: new Set([deletedFrom]),
+      lists: new Set(listed ? [deletedFrom] : []),
     });
+  };
+
+  // Deleting on the entry page goes back to the list, where the undo toast waits.
+  const handleDeleteFromPage = (entry: Entry) => {
+    const back = lastListRoute.current;
+    leaveGuard.current = null;
+    navigate(back);
+    handleDeleteEntry(entry, listKeyOf(back, isArchivedViewRef.current, searchQueryRef.current));
   };
 
   // A closing tab cannot wait for the undo window: send what is pending right away.
@@ -484,39 +550,10 @@ function AppShell() {
     setMetadataEntry(entry);
   };
 
-  const handleViewTimestamps = (entry: Entry) => {
-    setTimestampEditing(false);
-    setTimestampEntry(entry);
-  };
-
-  const handleEditTranscript = (entry: Entry) => {
-    setTimestampEditing(true);
-    setTimestampEntry(entry);
-  };
-
-  // A saved line changed the transcript: chat, summaries and subtitles use the
-  // edited text, so the cards and open dialogs show it too.
-  const handleTranscriptChanged = async (entryId: string) => {
-    try {
-      const updated = await entryApi.getEntry(entryId);
-      handleMetadataSaved(updated);
-      setTimestampEntry((current) => (current?.id === updated.id ? updated : current));
-    } catch (error) {
-      console.error('Failed to reload the edited entry:', error);
-    }
-  };
-
-  const canEditEntry = (entry: Entry) =>
-    entryPermissions(entry, user?.id, projects).canEdit &&
-    can(user, 'entries.edit', entry.project_id);
-
   const handleMetadataSaved = (updated: Entry) => {
     setEntries((prev) =>
       prev.map((currentEntry) => (currentEntry.id === updated.id ? updated : currentEntry)),
     );
-    if (selectedEntry?.id === updated.id) {
-      setSelectedEntry(updated);
-    }
   };
 
   const applyArchiveState = (updatedEntry: Entry, changedFrom: string) => {
@@ -577,10 +614,6 @@ function AppShell() {
     } else {
       setEntries((prev) => prev.filter((currentEntry) => currentEntry.id !== updatedEntry.id));
       setTotal((prev) => Math.max(prev - 1, 0));
-    }
-
-    if (selectedEntry?.id === updatedEntry.id) {
-      setSelectedEntry(updatedEntry);
     }
   };
 
@@ -731,9 +764,10 @@ function AppShell() {
             isAdmin={canSeeAdmin}
             canCreateProject={can(user, 'projects.create')}
             onSelectView={(nextView) => {
-              navigate(nextView);
-              setPage(1);
               setIsSidebarOpen(false);
+              void go(nextView).then((moved) => {
+                if (moved) setPage(1);
+              });
             }}
             onCreateProject={() => setIsCreateProjectOpen(true)}
             onOpenSettings={(project) => setSettingsProject(project)}
@@ -752,6 +786,22 @@ function AppShell() {
           ) : view.kind === 'admin' ? (
             <Suspense fallback={<PageLoadingFallback />}>
               <AdminDashboard />
+            </Suspense>
+          ) : view.kind === 'entry' ? (
+            <Suspense fallback={<PageLoadingFallback />}>
+              <EntryPage
+                key={view.entryId}
+                entryId={view.entryId}
+                initialPanel={view.panel}
+                editTranscript={view.editTranscript}
+                projects={projects}
+                currentUserId={user?.id}
+                backLabel={backLabelFor(lastListRoute.current, projects)}
+                onBack={() => void go(lastListRoute.current)}
+                onDelete={handleDeleteFromPage}
+                onEntryChanged={handleEntryChanged}
+                leaveGuardRef={leaveGuard}
+              />
             </Suspense>
           ) : isForeignProject && view.kind === 'project' ? (
             <ProjectAccessRequest
@@ -813,12 +863,10 @@ function AppShell() {
                   projects={projects}
                   currentUserId={user?.id}
                   onRefresh={handleRefresh}
-                  onOpenChat={handleOpenChat}
+                  onOpen={handleOpenEntry}
                   onDelete={handleDeleteEntry}
                   onToggleArchive={handleToggleArchive}
                   onEditMetadata={handleEditMetadata}
-                  onViewTimestamps={handleViewTimestamps}
-                  onEditTranscript={handleEditTranscript}
                   onMoveEntry={setMovingEntry}
                   onLoadMore={handleLoadMore}
                   isSearching={!!searchQuery}
@@ -866,25 +914,12 @@ function AppShell() {
           />
         )}
 
-        {selectedEntry && <ChatInterface entry={selectedEntry} onClose={handleCloseChat} />}
-
         {metadataEntry && (
           <EntryMetadataModal
             entry={metadataEntry}
             isOpen={!!metadataEntry}
             onClose={() => setMetadataEntry(null)}
             onSaved={handleMetadataSaved}
-          />
-        )}
-
-        {timestampEntry && (
-          <TranscriptTimestampModal
-            entry={timestampEntry}
-            isOpen={!!timestampEntry}
-            onClose={() => setTimestampEntry(null)}
-            canEdit={canEditEntry(timestampEntry)}
-            startEditing={timestampEditing}
-            onTranscriptChanged={handleTranscriptChanged}
           />
         )}
 

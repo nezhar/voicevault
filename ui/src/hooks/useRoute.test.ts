@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest';
-import { act, renderHook } from '@testing-library/react';
-import { parsePath, pathForRoute, useRoute } from './useRoute';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { RouteGuard, parsePath, pathForRoute, useRoute } from './useRoute';
 
 const UUID = '8f3c1d2e-4b5a-4c6d-9e8f-0a1b2c3d4e5f';
 
@@ -41,6 +41,13 @@ describe('parsePath', () => {
     expect(parsePath('/admin/secret')).toEqual({ kind: 'all' });
   });
 
+  it('maps an entry link to the entry page', () => {
+    expect(parsePath(`/entries/${UUID}`)).toEqual({ kind: 'entry', entryId: UUID });
+    expect(parsePath(`/entries/${UUID}/`)).toEqual({ kind: 'entry', entryId: UUID });
+    expect(parsePath('/entries/not-a-uuid')).toEqual({ kind: 'all' });
+    expect(parsePath(`/entries/${UUID}/chat`)).toEqual({ kind: 'all' });
+  });
+
   it('maps /upload to the public upload page', () => {
     expect(parsePath('/upload')).toEqual({ kind: 'upload' });
     expect(parsePath('/upload/extra')).toEqual({ kind: 'all' });
@@ -55,6 +62,8 @@ describe('pathForRoute', () => {
     expect(pathForRoute({ kind: 'upload' })).toBe('/upload');
     expect(pathForRoute({ kind: 'project', projectId: UUID })).toBe(`/projects/${UUID}`);
     expect(pathForRoute({ kind: 'admin' })).toBe('/admin');
+    // Where a card sent the user is not part of the address.
+    expect(pathForRoute({ kind: 'entry', entryId: UUID, panel: 'chat' })).toBe(`/entries/${UUID}`);
   });
 });
 
@@ -84,5 +93,54 @@ describe('useRoute', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(result.current.route).toEqual({ kind: 'all' });
+  });
+
+  describe('with a guard on the page', () => {
+    const ENTRY = `/entries/${UUID}`;
+
+    const onEntryPage = (answer: () => Promise<boolean>) => {
+      const leave = vi.fn(answer);
+      const guard: { current: RouteGuard | null } = { current: null };
+      const hook = renderHook(() => useRoute(guard));
+      act(() => hook.result.current.navigate({ kind: 'entry', entryId: UUID }));
+      guard.current = leave;
+      return { ...hook, guard, leave };
+    };
+
+    it('stays on the page when Back is refused', async () => {
+      const { result, leave } = onEntryPage(async () => false);
+
+      act(() => window.history.back());
+      await waitFor(() => expect(leave).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(window.location.pathname).toBe(ENTRY));
+      expect(result.current.route).toEqual({ kind: 'entry', entryId: UUID });
+    });
+
+    it('asks while on the page, then goes on when allowed', async () => {
+      let pathWhileAsking = '';
+      const { result, leave } = onEntryPage(async () => {
+        pathWhileAsking = window.location.pathname;
+        return true;
+      });
+
+      act(() => window.history.back());
+      await waitFor(() => expect(result.current.route).toEqual({ kind: 'all' }));
+      expect(window.location.pathname).toBe('/');
+      expect(pathWhileAsking).toBe(ENTRY);
+      expect(leave).toHaveBeenCalledTimes(1);
+
+      // Forward again reaches the page, as the history was kept.
+      act(() => window.history.forward());
+      await waitFor(() => expect(result.current.route).toEqual({ kind: 'entry', entryId: UUID }));
+    });
+
+    it('lets Back through when nothing is guarded', async () => {
+      const { result, guard, leave } = onEntryPage(async () => false);
+      guard.current = null;
+
+      act(() => window.history.back());
+      await waitFor(() => expect(result.current.route).toEqual({ kind: 'all' }));
+      expect(leave).not.toHaveBeenCalled();
+    });
   });
 });
