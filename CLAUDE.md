@@ -385,8 +385,9 @@ UI building blocks (`ui/src/components/ui/`):
   Transcript is one more tab. Panels stay mounted (audio and chat survive tab changes): toggle the
   `hidden`/`flex` classes plus the `hidden` attribute, since `.flex` beats `[hidden]`. Panels scroll
   their own box with `utils/scroll.ts`, never `scrollIntoView` (it scrolls the page too). The page
-  polls NEW/IN_PROGRESS entries, reports changes to App (`onEntryChanged` keeps the list in step) and
-  hands delete to App's undo flow; App keeps the list and its scroll position for the way back
+  polls NEW/IN_PROGRESS entries, reports changes to App (`onEntryChanged` keeps the list in step,
+  `takenOut` puts back what a page action removed) and hands delete to App's undo flow; App keeps
+  the list and its scroll position for the way back
 - Design tokens in `tailwind.config.js`: `primary` (full scale), `danger`, `success`, `warning`, radii
   `rounded-control` / `rounded-card` / `rounded-dialog`; use these rather than raw palette colours
 
@@ -479,9 +480,10 @@ The system uses dynamic provider initialization:
   `replace_in_transcript` (`dry_run`, `start_line` cursor), `list_transcript_edits`, `list_transcript_corrections`;
   each changed line is one REST `PUT`, so one annotation (docs/mcp.md "Correcting transcripts")
 - UI: edit mode of `TranscriptView` on the entry page (save on blur/Enter, Ctrl+Enter for plain
-  text, Esc undoes, 409 shows the other version); "Done editing" and leaving the page in the app
-  (`leaveGuardRef`) wait for running saves and ask before dropping failed ones; the page re-fetches
-  the entry after each save. `HistoryPanel` lists `GET .../annotations`
+  text, Esc undoes, 409 shows the other version); "Done editing" and leaving the page (`leaveGuardRef`:
+  App's `go`, and `useRoute(guard)` for Back/Forward, which goes back to the page with `history.go`
+  while it asks, using `vvPosition` in `history.state`) wait for running saves and ask before dropping
+  failed ones; the page re-fetches the entry after each save. `HistoryPanel` lists `GET .../annotations`
 
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):

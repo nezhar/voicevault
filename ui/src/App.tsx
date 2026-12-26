@@ -158,7 +158,10 @@ function AppShell() {
   const [movingEntry, setMovingEntry] = useState<Entry | null>(null);
   const [entryFilter, setEntryFilter] = useState<EntryFilter>('active');
   const isArchivedView = entryFilter === 'archived';
-  const { route: view, navigate } = useRoute();
+  // Set by the transcript editor on an entry page: waits for running saves first.
+  // Leaving through the app (go) and through Back/Forward (useRoute) both ask it.
+  const leaveGuard = useRef<LeaveGuard | null>(null);
+  const { route: view, navigate } = useRoute(leaveGuard);
   // The list an entry page goes back to, kept as it was loaded (pages, scroll position)
   // while the page is open.
   const lastListRoute = useRef<ListRoute>(isListRoute(view) ? view : { kind: 'all' });
@@ -166,8 +169,9 @@ function AppShell() {
   const listScrollY = useRef(0);
   const loadedListKey = useRef<string | null>(null);
   const cameFromEntry = useRef(false);
-  // Set by the transcript editor on an entry page: waits for running saves first.
-  const leaveGuard = useRef<LeaveGuard | null>(null);
+  // Entries the entry page took out of a list (archived there, say), by id, with
+  // that list's key: an undo on the page puts them back.
+  const takenOut = useRef(new Map<string, string>());
   const [projects, setProjects] = useState<Project[]>([]);
   // Distinguishes "not a member" from "the project list has not arrived yet".
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -380,14 +384,23 @@ function AppShell() {
 
   // The entry page changed an entry: the list it returns to shows the change.
   const handleEntryChanged = (updated: Entry) => {
-    if (!entriesRef.current.some((entry) => entry.id === updated.id)) return;
     const list = lastListRoute.current;
+    const key = listKeyOf(list, isArchivedViewRef.current, searchQueryRef.current);
+    const listed = entriesRef.current.some((entry) => entry.id === updated.id);
+    if (!listed && takenOut.current.get(updated.id) !== key) return;
     const fits =
       updated.archived === isArchivedViewRef.current &&
       (list.kind !== 'project' || updated.project_id === list.projectId);
     if (fits) {
-      setEntries((prev) => prev.map((entry) => (entry.id === updated.id ? updated : entry)));
-    } else {
+      takenOut.current.delete(updated.id);
+      setEntries((prev) =>
+        listed
+          ? prev.map((entry) => (entry.id === updated.id ? updated : entry))
+          : insertInOrder(prev, updated),
+      );
+      if (!listed) setTotal((count) => count + 1);
+    } else if (listed) {
+      takenOut.current.set(updated.id, key);
       setEntries((prev) => prev.filter((entry) => entry.id !== updated.id));
       setTotal((count) => Math.max(count - 1, 0));
     }

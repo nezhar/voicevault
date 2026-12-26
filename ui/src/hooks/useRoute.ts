@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 // The tabs of the entry page; 'transcript' is a tab of its own only on narrow screens.
 export type EntryPanel = 'transcript' | 'chat' | 'summary' | 'details' | 'history';
@@ -86,19 +86,81 @@ export const pathForRoute = (route: Route): string => {
 export const permalinkFor = (projectId: string): string =>
   `${window.location.origin}${pathForRoute({ kind: 'project', projectId })}`;
 
-export const useRoute = () => {
+// Resolves to whether the page may be left; set while leaving would lose work.
+export type RouteGuard = () => Promise<boolean>;
+
+// Where a history entry sits in this tab's session history, so Back and Forward
+// can be undone while a guard decides.
+const positionOf = (state: unknown): number | null => {
+  const position = (state as { vvPosition?: unknown } | null)?.vvPosition;
+  return typeof position === 'number' ? position : null;
+};
+
+export const useRoute = (guard?: MutableRefObject<RouteGuard | null>) => {
   const [route, setRoute] = useState<Route>(() => parsePath(window.location.pathname));
+  const position = useRef(0);
 
   useEffect(() => {
-    const handlePopState = () => setRoute(parsePath(window.location.pathname));
+    const known = positionOf(window.history.state);
+    if (known === null) {
+      window.history.replaceState({ ...(window.history.state ?? {}), vvPosition: 0 }, '');
+    }
+    position.current = known ?? 0;
+
+    // Resolves when a history.go of our own has landed.
+    let landed: (() => void) | null = null;
+    let asking = false;
+    const travel = (delta: number) =>
+      new Promise<void>((resolve) => {
+        if (delta === 0) return resolve();
+        landed = resolve;
+        window.history.go(delta);
+      });
+
+    const handlePopState = (event: PopStateEvent) => {
+      const from = position.current;
+      const to = positionOf(event.state);
+      if (to !== null) position.current = to;
+      if (landed) {
+        const done = landed;
+        landed = null;
+        done();
+        return;
+      }
+      const leave = guard?.current;
+      // An entry without a position (a fragment link) cannot be undone: let it through.
+      if (to === null || (!leave && !asking)) {
+        setRoute(parsePath(window.location.pathname));
+        return;
+      }
+      // Back or Forward again while the guard is still asking: stay put.
+      if (asking || !leave) {
+        void travel(from - to);
+        return;
+      }
+      asking = true;
+      void (async () => {
+        try {
+          // Back on the page while it settles; only then on to where the user went.
+          await travel(from - to);
+          if (await leave()) {
+            await travel(to - from);
+            setRoute(parsePath(window.location.pathname));
+          }
+        } finally {
+          asking = false;
+        }
+      })();
+    };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [guard]);
 
   const navigate = useCallback((next: Route) => {
     const path = pathForRoute(next);
     if (path !== window.location.pathname) {
-      window.history.pushState({}, '', path);
+      position.current += 1;
+      window.history.pushState({ vvPosition: position.current }, '', path);
     }
     setRoute(next);
   }, []);

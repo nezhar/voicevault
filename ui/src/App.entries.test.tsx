@@ -427,4 +427,42 @@ describe('the entry page', () => {
     expect(deleteEntry).toHaveBeenCalledWith('e1');
     expect(card('Weekly sync')).not.toBeInTheDocument();
   });
+
+  it('puts an entry archived on its page back in the list when that is undone', async () => {
+    // Two pages are loaded, so the way back shows the list as it was, without a reload.
+    const pageOne = [
+      newer,
+      ...Array.from({ length: 11 }, (_, index) =>
+        makeEntry(`p1-${index}`, `Entry 1.${index}`, `2026-03-${10 + index}T10:00:00Z`),
+      ),
+    ];
+    const pageTwo = [makeEntry('p2-0', 'Entry 2.0', '2026-02-01T10:00:00Z')];
+    getEntries.mockImplementation(async (page: number) => ({
+      entries: page === 1 ? pageOne : pageTwo,
+      total: 13,
+    }));
+    setArchived.mockReset().mockImplementation(async (_id: string, archived: boolean) => ({
+      ...newer,
+      archived,
+    }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load More' }));
+    await screen.findByRole('heading', { name: 'Entry 2.0' });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Weekly sync' }));
+    await screen.findByRole('heading', { level: 1, name: 'Weekly sync' });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(setArchived).toHaveBeenLastCalledWith('e1', false));
+    await screen.findByRole('button', { name: 'Archive' });
+    const calls = getEntries.mock.calls.length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'All entries' }));
+    expect(await screen.findByRole('heading', { name: 'Weekly sync' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Entry 2.0' })).toBeInTheDocument();
+    expect(screen.getByText(/Showing 13 of 13/)).toBeInTheDocument();
+    expect(getEntries).toHaveBeenCalledTimes(calls);
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings[0]).toBe('Weekly sync');
+  });
 });
