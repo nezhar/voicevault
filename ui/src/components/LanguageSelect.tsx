@@ -1,23 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
-// ISO 639-1 codes Whisper understands. Auto is represented as null.
-const CURATED_LANGUAGES: { code: string; label: string }[] = [
-  { code: 'en', label: 'English' },
-  { code: 'de', label: 'German' },
-  { code: 'es', label: 'Spanish' },
-  { code: 'fr', label: 'French' },
-  { code: 'it', label: 'Italian' },
-  { code: 'nl', label: 'Dutch' },
-  { code: 'pt', label: 'Portuguese' },
-  { code: 'pl', label: 'Polish' },
-  { code: 'ru', label: 'Russian' },
-  { code: 'tr', label: 'Turkish' },
-  { code: 'ar', label: 'Arabic' },
-  { code: 'hi', label: 'Hindi' },
-  { code: 'zh', label: 'Chinese' },
-  { code: 'ja', label: 'Japanese' },
-  { code: 'ko', label: 'Korean' },
-];
+import { CURATED_LANGUAGES } from '../utils/languages';
 
 const CURATED_CODES = new Set(CURATED_LANGUAGES.map((entry) => entry.code));
 const OTHER_VALUE = '__other__';

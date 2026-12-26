@@ -250,7 +250,10 @@ Returns all entries, newest first.
 
 Returns a single entry including transcript and summary if available.
 
-**Response fields:** `id`, `title`, `source_type`, `source_url`, `filename`, `status`, `archived`, `transcript`, `transcript_edited`, `summary`, `error_message`, `created_at`, `updated_at`.
+**Response fields:** `id`, `title`, `source_type`, `source_url`, `filename`, `status`, `archived`, `transcript`, `transcript_edited`, `summary`, `language`, `duration_seconds`, `error_message`, `created_at`, `updated_at`.
+
+`duration_seconds` is the length of the audio, taken from the transcript's timestamps;
+it is `null` until the entry is transcribed and for imported transcripts.
 
 Models (see [models](#models)): `asr_model` is the ASR model asked for (`null`: the
 server default), `transcription_provider` and `transcription_model` what made the

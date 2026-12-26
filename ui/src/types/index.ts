@@ -35,6 +35,8 @@ export interface Entry {
   speakers?: string;
   additional_context?: string;
   language?: string | null;
+  // Audio length from the transcript's timestamps; null until transcribed and for pasted text.
+  duration_seconds?: number | null;
   error_message?: string;
   project_id?: string | null;
   owner?: { id: string; display_name: string } | null;

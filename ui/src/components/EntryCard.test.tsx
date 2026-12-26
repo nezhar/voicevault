@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EntryCard, OpenEntryOptions } from './EntryCard';
 import { Entry, Project } from '../types';
 
@@ -32,6 +32,20 @@ const baseProject: Project = {
 
 const makeEntry = (overrides: Partial<Entry> = {}): Entry => ({ ...baseEntry, ...overrides });
 
+// Opens the card's menu; returns its item names, or none when the card has no menu.
+const openMenu = () => {
+  const button = screen.queryByRole('button', { name: /^Actions for / });
+  if (!button) return [];
+  fireEvent.click(button);
+  return within(screen.getByRole('menu'))
+    .getAllByRole('menuitem')
+    .map((item) => item.textContent);
+};
+const choose = (name: string) => {
+  if (!screen.queryByRole('menu')) openMenu();
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+};
+
 const renderCard = (props: {
   entry?: Entry;
   projects?: Project[];
@@ -55,18 +69,19 @@ const renderCard = (props: {
 describe('EntryCard archive actions', () => {
   it('shows archive for ready active entries', () => {
     renderCard({});
-    expect(screen.getByRole('button', { name: 'Archive entry' })).toBeInTheDocument();
+    expect(openMenu()).toContain('Archive');
   });
 
   it('shows unarchive for archived entries', () => {
     renderCard({ entry: makeEntry({ archived: true }) });
-    expect(screen.getByRole('button', { name: 'Unarchive entry' })).toBeInTheDocument();
+    expect(openMenu()).toContain('Unarchive');
   });
 
   it('hides archive action for non-ready entries', () => {
     renderCard({ entry: makeEntry({ status: 'IN_PROGRESS' }) });
-    expect(screen.queryByRole('button', { name: 'Archive entry' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Unarchive entry' })).not.toBeInTheDocument();
+    const items = openMenu();
+    expect(items).not.toContain('Archive');
+    expect(items).not.toContain('Unarchive');
   });
 });
 
@@ -82,7 +97,7 @@ describe('EntryCard project + permissions', () => {
     renderCard({ entry, projects, currentUserId: 'me' });
 
     expect(screen.getByText('Team Alpha')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/delete/i)).not.toBeInTheDocument();
+    expect(openMenu()).not.toContain('Delete');
   });
 });
 
@@ -96,18 +111,18 @@ describe('move to project', () => {
 
   it('shows the move button for the entry owner only', () => {
     const { unmount } = renderCard({ projects: [editorProject] });
-    expect(screen.getByLabelText('Move to project')).toBeInTheDocument();
+    expect(openMenu()).toContain('Move to project');
     unmount();
 
     renderCard({ projects: [editorProject], currentUserId: 'someone-else' });
-    expect(screen.queryByLabelText('Move to project')).not.toBeInTheDocument();
+    expect(openMenu()).not.toContain('Move to project');
   });
 
   it('clicking the move button calls onMoveEntry with the entry', () => {
     const onMoveEntry = vi.fn();
     renderCard({ onMoveEntry });
 
-    fireEvent.click(screen.getByLabelText('Move to project'));
+    choose('Move to project');
     expect(onMoveEntry).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
   });
 });
@@ -117,7 +132,7 @@ describe('transcript editing', () => {
     const onOpen = vi.fn();
     renderCard({ onOpen });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit transcript' }));
+    choose('Edit transcript');
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }), {
       panel: 'transcript',
       editTranscript: true,
@@ -130,11 +145,11 @@ describe('transcript editing', () => {
       owner: { id: 'other-user', display_name: 'Someone Else' },
     });
     const { unmount } = renderCard({ entry: shared, projects: [baseProject] });
-    expect(screen.queryByRole('button', { name: 'Edit transcript' })).not.toBeInTheDocument();
+    expect(openMenu()).not.toContain('Edit transcript');
     unmount();
 
     renderCard({ entry: makeEntry({ status: 'IN_PROGRESS', transcript: undefined }) });
-    expect(screen.queryByRole('button', { name: 'Edit transcript' })).not.toBeInTheDocument();
+    expect(openMenu()).not.toContain('Edit transcript');
   });
 
   it('marks an edited transcript', () => {
@@ -178,13 +193,120 @@ describe('EntryCard opening the entry page', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  it('opens the page at the chat or the player from the rail', () => {
+  it('opens the page at the chat or the player from the menu', () => {
     const onOpen = vi.fn();
     renderCard({ onOpen, entry: makeEntry({ has_audio: true }) });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Chat with transcript' }));
+    choose('Chat with transcript');
     expect(onOpen).toHaveBeenLastCalledWith(expect.anything(), { panel: 'chat' });
-    fireEvent.click(screen.getByRole('button', { name: 'Play audio' }));
+    choose('Play audio');
     expect(onOpen).toHaveBeenLastCalledWith(expect.anything(), { panel: 'transcript' });
+  });
+});
+
+describe('EntryCard menu', () => {
+  it('lists every action an owner has, in groups, delete last', () => {
+    renderCard({ entry: makeEntry({ has_audio: true }) });
+    expect(openMenu()).toEqual([
+      'Chat with transcript',
+      'Play audio',
+      'Edit transcript',
+      'Edit details',
+      'Move to project',
+      'Archive',
+      'Delete',
+    ]);
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
+  });
+
+  it('has no menu when nothing is allowed', () => {
+    const shared = makeEntry({
+      status: 'IN_PROGRESS',
+      transcript: undefined,
+      project_id: 'p1',
+      owner: { id: 'other-user', display_name: 'Someone Else' },
+    });
+    renderCard({ entry: shared, projects: [baseProject] });
+    expect(screen.queryByRole('button', { name: /^Actions for / })).not.toBeInTheDocument();
+  });
+
+  it('archives and deletes from the menu', () => {
+    const onToggleArchive = vi.fn().mockResolvedValue(undefined);
+    const onDelete = vi.fn();
+    render(
+      <EntryCard
+        entry={baseEntry}
+        projects={[]}
+        currentUserId={OWNER_ID}
+        onOpen={vi.fn()}
+        onDelete={onDelete}
+        onToggleArchive={onToggleArchive}
+        onEditMetadata={vi.fn()}
+        onMoveEntry={vi.fn()}
+      />,
+    );
+    choose('Archive');
+    expect(onToggleArchive).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }), true);
+    choose('Delete');
+    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 'entry-1' }));
+  });
+});
+
+describe('EntryCard content', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows length, language and speakers', () => {
+    renderCard({
+      entry: makeEntry({ duration_seconds: 754.4, language: 'de', speakers: 'Ada, Grace' }),
+    });
+    expect(screen.getByText('12:34')).toBeInTheDocument();
+    expect(screen.getByText('DE')).toBeInTheDocument();
+    expect(screen.getByTitle('German')).toBeInTheDocument();
+    expect(screen.getByText('Ada, Grace')).toBeInTheDocument();
+  });
+
+  it('previews the summary rather than the transcript', () => {
+    const { unmount } = renderCard({});
+    expect(screen.getByText('Transcript content')).toBeInTheDocument();
+    unmount();
+
+    renderCard({ entry: makeEntry({ summary: '## Summary\n\nThe team agreed on **goals**.' }) });
+    expect(screen.getByText('The team agreed on goals.')).toBeInTheDocument();
+    expect(screen.queryByText('Transcript content')).not.toBeInTheDocument();
+  });
+
+  it('says when it was added and by whom, if not by the viewer', () => {
+    vi.useFakeTimers({ now: new Date('2026-04-03T12:00:00Z') });
+    const { unmount } = renderCard({});
+    expect(screen.getByText('2 hours ago')).toHaveAttribute('dateTime', '2026-04-03T10:00:00Z');
+    expect(screen.queryByText(/Me/)).not.toBeInTheDocument();
+    unmount();
+
+    renderCard({ entry: makeEntry({ owner: { id: 'other', display_name: 'Grace' } }) });
+    expect(screen.getByText(/· Grace/)).toBeInTheDocument();
+  });
+
+  it('shows the steps while processing and no status once ready', () => {
+    const { unmount } = renderCard({});
+    expect(screen.queryByText('Ready')).not.toBeInTheDocument();
+    unmount();
+
+    const link = makeEntry({ source_type: 'url', status: 'IN_PROGRESS', transcript: undefined });
+    const { unmount: unmountLink } = renderCard({ entry: link });
+    expect(screen.getByText('Downloading')).toBeInTheDocument();
+    expect(screen.getByText(/step 2 of 3/)).toBeInTheDocument();
+    unmountLink();
+
+    renderCard({ entry: { ...link, has_audio: true } });
+    expect(screen.getByText('Transcribing')).toBeInTheDocument();
+    expect(screen.getByText(/step 3 of 3/)).toBeInTheDocument();
+  });
+
+  it('marks a failed entry', () => {
+    renderCard({ entry: makeEntry({ status: 'ERROR', error_message: 'Download failed' }) });
+    expect(screen.getByText('Error')).toBeInTheDocument();
+    expect(screen.getByText('Download failed')).toBeInTheDocument();
   });
 });

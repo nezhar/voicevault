@@ -81,3 +81,35 @@ export const formatDateTime = (iso: string): string => {
     ? ''
     : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 };
+
+// A recording's length as a player shows it: "0:45", "12:34", "1:02:03".
+export const formatDuration = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return '';
+  }
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = String(total % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${secs}` : `${minutes}:${secs}`;
+};
+
+// A whole line of emphasis is a heading in disguise, e.g. "**Summary:**".
+const EMPHASIS_ONLY = /^(\*\*|__)[^*_]+\1:?$/;
+
+// The opening text of a markdown summary, for a card: headings and heading-like lines
+// dropped, list and quote markers and inline formatting removed, lines joined.
+export const summaryPreview = (markdown: string, maxLength = 240): string => {
+  const text = markdown
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !EMPHASIS_ONLY.test(line))
+    .map((line) =>
+      line
+        .replace(/^(?:[-*+>]|\d+[.)])\s+/, '')
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/(\*\*|__|\*|`)(.+?)\1/g, '$2'),
+    )
+    .join(' ');
+  return text.length > maxLength ? `${text.slice(0, maxLength).trimEnd()}…` : text;
+};

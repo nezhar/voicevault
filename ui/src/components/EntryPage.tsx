@@ -30,12 +30,13 @@ import { formatDateTime, formatRelative } from '../utils/format';
 import { ChatPanel } from './ChatPanel';
 import { DetailsPanel } from './DetailsPanel';
 import { EntryMetadataModal } from './EntryMetadataModal';
-import { EntryStatusBadge } from './EntryStatusBadge';
+import { EntryProgress, EntryStatusBadge } from './EntryStatusBadge';
 import { HistoryPanel } from './HistoryPanel';
 import { MoveToProjectModal } from './MoveToProjectModal';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 import { SummaryPanel } from './SummaryPanel';
 import { LeaveGuard, TranscriptView } from './TranscriptView';
+import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 
 interface EntryPageProps {
@@ -322,28 +323,15 @@ export const EntryPage: React.FC<EntryPageProps> = ({
             {entry.title}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-gray-500">
-            <EntryStatusBadge status={entry.status} />
+            {/* While processing, the steps below say more */}
+            {!processing && <EntryStatusBadge status={entry.status} />}
             {entry.transcript_edited && (
-              <span
-                className="inline-flex items-center gap-1 rounded-full border border-warning-200 bg-warning-50 px-2.5 py-0.5 font-medium text-warning-700"
-                title="The transcript has manual corrections"
-              >
-                <PenLine className="h-3 w-3" />
+              <Badge tone="warning" icon={PenLine} title="The transcript has manual corrections">
                 Edited
-              </span>
+              </Badge>
             )}
-            {entry.archived && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 font-medium text-gray-600">
-                <Archive className="h-3 w-3" />
-                Archived
-              </span>
-            )}
-            {project && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 font-medium text-gray-600">
-                <FolderOpen className="h-3 w-3" />
-                {project.name}
-              </span>
-            )}
+            {entry.archived && <Badge icon={Archive}>Archived</Badge>}
+            {project && <Badge icon={FolderOpen}>{project.name}</Badge>}
             <span className="inline-flex items-center gap-1">
               {entry.source_type === 'url' ? (
                 <Link className="h-3 w-3" />
@@ -402,10 +390,11 @@ export const EntryPage: React.FC<EntryPageProps> = ({
         <Notice tone={entry.status === 'ERROR' ? 'error' : 'info'}>{entry.error_message}</Notice>
       )}
       {processing && (
-        <p className="flex items-center gap-2 text-sm text-gray-500" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          {entry.status === 'NEW' ? 'Waiting to be processed.' : 'Transcribing.'} This page updates
-          by itself.
+        <p
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500"
+          role="status"
+        >
+          <EntryProgress entry={entry} /> This page updates by itself.
         </p>
       )}
 
@@ -486,9 +475,10 @@ const BackButton: React.FC<{ label: string; onBack: () => void }> = ({ label, on
   <button
     type="button"
     onClick={onBack}
+    aria-label={`Back to ${label}`}
     className="inline-flex min-h-10 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 sm:min-h-8"
   >
-    <ArrowLeft className="h-4 w-4" />
+    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
     {label}
   </button>
 );

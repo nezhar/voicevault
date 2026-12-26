@@ -187,7 +187,7 @@ describe('EntryPage loading', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This entry does not exist, or you have no access to it.',
     );
-    fireEvent.click(screen.getByRole('button', { name: 'All entries' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to All entries' }));
     expect(onBack).toHaveBeenCalled();
   });
 
@@ -198,7 +198,9 @@ describe('EntryPage loading', () => {
       .mockResolvedValue(entry);
     const { onEntryChanged } = renderPage();
 
-    expect(await screen.findByText(/Transcribing\. This page updates by itself\./)).toBeVisible();
+    const status = (await screen.findByText(/This page updates by itself\./)).closest('p');
+    expect(status).toHaveTextContent('Transcribing, step 2 of 2. This page updates by itself.');
+    expect(status).toBeVisible();
     await act(() => vi.advanceTimersByTimeAsync(5000));
     await waitFor(() => expect(screen.getByText('Hello there.')).toBeInTheDocument());
     expect(screen.queryByText(/This page updates by itself/)).not.toBeInTheDocument();

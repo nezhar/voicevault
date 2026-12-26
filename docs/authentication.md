@@ -87,7 +87,7 @@ Everyone makes a project visible to every user.
 ## Personal access tokens
 
 Signed-in users with `tokens.create` can create personal access tokens from
-**API tokens** in the left sidebar. A token is always minted for the signed-in
+**API tokens** in the account menu (your initials at the top right). A token is always minted for the signed-in
 user; administrators cannot create tokens on someone else's behalf. Active
 tokens can be renamed and their expiry changed or removed, but their
 capabilities and projects are fixed for life. The page lists active tokens by
@@ -200,7 +200,7 @@ ACCESS_TOKEN=enterprise-voice-vault-access-token-2025
 1. **Access the application** - Navigate to your VoiceVault URL
 2. **Login screen appears** - Enter the access token provided by administrator
 3. **Access granted** - Use the application normally
-4. **Logout** - Click logout button in header to clear token
+4. **Log out** - Choose *Log out* in the account menu (top right) to clear the token
 
 ### For Administrators
 

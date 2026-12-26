@@ -3,10 +3,13 @@ import {
   formatBytes,
   formatCount,
   formatDateTime,
+  formatDuration,
   formatHours,
   formatRelative,
   parseApiDate,
+  summaryPreview,
 } from './format';
+import { languageName } from './languages';
 
 describe('formatBytes', () => {
   it('renders zero and negatives as 0 B', () => {
@@ -122,5 +125,55 @@ describe('formatDateTime', () => {
 
   it('renders garbage as an empty string', () => {
     expect(formatDateTime('nope')).toBe('');
+  });
+});
+
+describe('formatDuration', () => {
+  it('reads like a player: minutes and seconds, hours when needed', () => {
+    expect(formatDuration(0)).toBe('0:00');
+    expect(formatDuration(45.4)).toBe('0:45');
+    expect(formatDuration(754.5)).toBe('12:35');
+    expect(formatDuration(3723)).toBe('1:02:03');
+  });
+
+  it('renders nothing for a missing length', () => {
+    expect(formatDuration(Number.NaN)).toBe('');
+    expect(formatDuration(-1)).toBe('');
+  });
+});
+
+describe('summaryPreview', () => {
+  it('skips headings and keeps the text, without markdown', () => {
+    const summary = [
+      '## Summary',
+      '**Overview:**',
+      'The team agreed on **three** goals for `Q3`.',
+      '',
+      '- Hire a [designer](https://example.com)',
+      '1. Ship *dark mode*',
+    ].join('\n');
+    expect(summaryPreview(summary)).toBe(
+      'The team agreed on three goals for Q3. Hire a designer Ship dark mode',
+    );
+  });
+
+  it('leaves underscores inside words alone', () => {
+    expect(summaryPreview('Renamed user_id to owner_id.')).toBe('Renamed user_id to owner_id.');
+  });
+
+  it('cuts long text at the limit', () => {
+    expect(summaryPreview('word '.repeat(100), 20)).toBe('word word word word…');
+  });
+});
+
+describe('languageName', () => {
+  it('names curated and other codes', () => {
+    expect(languageName('en')).toBe('English');
+    expect(languageName('DE')).toBe('German');
+    expect(languageName('sv')).toBe('Swedish');
+  });
+
+  it('falls back to the code', () => {
+    expect(languageName('not a code!')).toBe('not a code!');
   });
 });

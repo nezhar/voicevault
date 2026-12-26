@@ -360,7 +360,7 @@ ui/
 ├── src/
 │   ├── App.tsx                 # Main app component with routing
 │   ├── components/             # Reusable React components
-│   │   └── ui/                 # Shared kit: Modal, Button/IconButton, ConfirmDialog, Toast
+│   │   └── ui/                 # Shared kit: Modal, Button/IconButton, ConfirmDialog, Toast, ActionMenu, Badge, Skeleton, EmptyState
 │   ├── hooks/                  # useConfirm, useToast, useCan, useRoute
 │   ├── services/               # API client functions (axios)
 │   └── types/                  # TypeScript type definitions
@@ -380,7 +380,7 @@ UI building blocks (`ui/src/components/ui/`):
   delete waits `UNDO_DELETE_MS` before the API call (pending ids are filtered from refreshes, flushed on
   `pagehide` with a keepalive fetch and before logout); archive calls the API at once and undoes it
 - Entry page (`components/EntryPage.tsx`, route `{kind: 'entry'}` at `/entries/:id` in `useRoute`):
-  the card title is a real link (modifier clicks open a tab), rail buttons open it at a panel. From
+  the card title is a real link (modifier clicks open a tab), its menu items open it at a panel. From
   `lg` (`useMediaQuery`) the transcript sits beside the tabs Chat/Summary/Details/History; narrower,
   Transcript is one more tab. Panels stay mounted (audio and chat survive tab changes): toggle the
   `hidden`/`flex` classes plus the `hidden` attribute, since `.flex` beats `[hidden]`. Panels scroll
@@ -388,6 +388,18 @@ UI building blocks (`ui/src/components/ui/`):
   polls NEW/IN_PROGRESS entries, reports changes to App (`onEntryChanged` keeps the list in step,
   `takenOut` puts back what a page action removed) and hands delete to App's undo flow; App keeps
   the list and its scroll position for the way back
+- `ActionMenu` (`ui/Menu.tsx`): a "⋯" `IconButton` (or a custom `trigger`) opening `items`
+  (`{label, icon, onSelect, tone: 'danger', disabled}`, `'divider'`, falsy entries dropped; renders
+  nothing when empty). Hand-rolled ARIA menu button, not headlessui's `Menu`, which would put
+  headlessui into the first download (only the lazy dialogs load it). `Badge` (tones) for pills,
+  `Skeleton` blocks while loading, `EmptyState` (icon, title, description, action) for empty lists
+- Shell: `AppHeader` holds the search (on every page; elsewhere it goes back to the last list
+  through App's guarded `go`; `/` or Ctrl/⌘K focus it, phones open it from an icon), "New entry"
+  and the account menu (API tokens, Admin, Settings, Log out). The sidebar only lists views and
+  projects and sticks below the header. `EntryCard`: the title link covers the card, every action
+  is in its `ActionMenu`; it shows `EntryProgress` (Queued → Downloading → Transcribing from
+  status, `source_type` and `has_audio`) while processing, a badge only for ERROR/COMPLETE,
+  `duration_seconds`, language, speakers and `summaryPreview` (else the transcript's start)
 - Design tokens in `tailwind.config.js`: `primary` (full scale), `danger`, `success`, `warning`, radii
   `rounded-control` / `rounded-card` / `rounded-dialog`; use these rather than raw palette colours
 
@@ -597,7 +609,7 @@ routes need `templates.manage` (404 otherwise):
 - `PUT /api/system-prompts/{task}` - Replace the body (`{"body": "..."}`)
 - `POST /api/system-prompts/{task}/reset` - Restore the default
 
-The UI shows the floating "Settings" button and the settings modal (prompt templates and
+The UI offers "Settings" in the account menu, and the settings modal (prompt templates and
 system prompts) only when `/api/auth/me` lists `templates.manage` in `capabilities`.
 
 ### Admin

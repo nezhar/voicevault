@@ -43,8 +43,10 @@ The UI communicates with the VoiceVault API at `/api` endpoints:
 ## Components
 
 - **EntryForm**: Handles file uploads and URL submissions
-- **EntryList**: Displays entries with status information
-- **EntryCard**: Individual entry display with status badges; the title links to the entry page
+- **AppHeader**: Search (`/` or Ctrl/⌘K), "New entry" and the account menu (tokens, admin, settings, log out)
+- **EntryList**: The list's heading, Active/Archived switch, cards, loading skeletons and empty states
+- **EntryCard**: One entry: length, language, speakers, the summary's opening and processing steps;
+  the title links to the entry page, the other actions are in its "⋯" menu
 - **EntryPage**: One entry at `/entries/<id>`: transcript and player (`TranscriptView`) beside the
   chat (`ChatPanel`), summary, details and edit history tabs
 
