@@ -29,6 +29,8 @@ export interface Entry {
   transcript?: string;
   transcript_words?: TranscriptWord[];
   transcript_segments?: TranscriptSegment[];
+  // The transcript has manual corrections (see the transcript editor).
+  transcript_edited?: boolean;
   summary?: string;
   speakers?: string;
   additional_context?: string;
@@ -38,6 +40,25 @@ export interface Entry {
   owner?: { id: string; display_name: string } | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One editable line of a transcript: a segment, a run of words or, without timestamps, a few sentences. */
+export interface TranscriptLine {
+  index: number;
+  start: number | null;
+  end: number | null;
+  speaker?: string | null;
+  text: string;
+  original_text: string;
+  edited: boolean;
+  edited_at: string | null;
+  edited_by: string | null;
+}
+
+export interface TranscriptLines {
+  timed: boolean;
+  edited: boolean;
+  lines: TranscriptLine[];
 }
 
 export type SubtitleFormat = 'srt';
@@ -441,6 +462,12 @@ export const entryPermissions = (
     canDelete: isEntryOwner,
   };
 };
+
+/** The API accepts line edits once the transcript is ready (see TranscriptLine). */
+export const isTranscriptEditable = (entry: Entry): boolean =>
+  (entry.status === 'READY' || entry.status === 'COMPLETE') &&
+  // An edited transcript stays editable even with every line removed.
+  (!!entry.transcript_edited || (!!entry.transcript && entry.transcript.trim().length > 0));
 
 // Single-use upload links (created by the MCP upload_file tool), as seen by
 // the public /upload page through the link's own token.

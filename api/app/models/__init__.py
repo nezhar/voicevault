@@ -20,6 +20,7 @@ from app.models.capability_grant import CapabilityGrant
 from app.models.oauth import OAuthAuthorizationRequest, OAuthClient
 from app.models.prompt_template import PromptTemplate
 from app.models.system_prompt import SystemPrompt
+from app.models.transcript_annotation import TranscriptAnnotation
 from app.models.upload_session import UploadSession
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "ProjectRole",
     "PromptTemplate",
     "SystemPrompt",
+    "TranscriptAnnotation",
     "UploadSession",
     "EVERYONE_GROUP_NAME",
     "Group",

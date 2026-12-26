@@ -17,6 +17,7 @@ interface EntryListProps {
   onToggleArchive: (entry: Entry, archived: boolean) => Promise<void>;
   onEditMetadata: (entry: Entry) => void;
   onViewTimestamps: (entry: Entry) => void;
+  onEditTranscript?: (entry: Entry) => void;
   onMoveEntry: (entry: Entry) => void;
   onLoadMore: () => void;
   isSearching?: boolean;
@@ -36,6 +37,7 @@ export const EntryList: React.FC<EntryListProps> = ({
   onToggleArchive,
   onEditMetadata,
   onViewTimestamps,
+  onEditTranscript,
   onMoveEntry,
   onLoadMore,
   isSearching = false,
@@ -93,6 +95,7 @@ export const EntryList: React.FC<EntryListProps> = ({
             onToggleArchive={onToggleArchive}
             onEditMetadata={onEditMetadata}
             onViewTimestamps={onViewTimestamps}
+            onEditTranscript={onEditTranscript}
             onMoveEntry={onMoveEntry}
           />
         ))}

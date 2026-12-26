@@ -17,6 +17,7 @@ import {
   PromptTemplateCreate,
   PromptTemplateUpdate,
   SystemPrompt,
+  entryPermissions,
 } from './types';
 import 'highlight.js/styles/github.css';
 
@@ -115,6 +116,7 @@ function App() {
   const [isTemplateManagerOpen, setIsTemplateManagerOpen] = useState(false);
   const [metadataEntry, setMetadataEntry] = useState<Entry | null>(null);
   const [timestampEntry, setTimestampEntry] = useState<Entry | null>(null);
+  const [timestampEditing, setTimestampEditing] = useState(false);
   const [movingEntry, setMovingEntry] = useState<Entry | null>(null);
   const [entryFilter, setEntryFilter] = useState<EntryFilter>('active');
   const isArchivedView = entryFilter === 'archived';
@@ -321,8 +323,30 @@ function App() {
   };
 
   const handleViewTimestamps = (entry: Entry) => {
+    setTimestampEditing(false);
     setTimestampEntry(entry);
   };
+
+  const handleEditTranscript = (entry: Entry) => {
+    setTimestampEditing(true);
+    setTimestampEntry(entry);
+  };
+
+  // A saved line changed the transcript: chat, summaries and subtitles use the
+  // edited text, so the cards and open dialogs show it too.
+  const handleTranscriptChanged = async (entryId: string) => {
+    try {
+      const updated = await entryApi.getEntry(entryId);
+      handleMetadataSaved(updated);
+      setTimestampEntry((current) => (current?.id === updated.id ? updated : current));
+    } catch (error) {
+      console.error('Failed to reload the edited entry:', error);
+    }
+  };
+
+  const canEditEntry = (entry: Entry) =>
+    entryPermissions(entry, user?.id, projects).canEdit &&
+    can(user, 'entries.edit', entry.project_id);
 
   const handleMetadataSaved = (updated: Entry) => {
     setEntries((prev) =>
@@ -603,6 +627,7 @@ function App() {
                   onToggleArchive={handleToggleArchive}
                   onEditMetadata={handleEditMetadata}
                   onViewTimestamps={handleViewTimestamps}
+                  onEditTranscript={handleEditTranscript}
                   onMoveEntry={setMovingEntry}
                   onLoadMore={handleLoadMore}
                   isSearching={!!searchQuery}
@@ -666,6 +691,9 @@ function App() {
             entry={timestampEntry}
             isOpen={!!timestampEntry}
             onClose={() => setTimestampEntry(null)}
+            canEdit={canEditEntry(timestampEntry)}
+            startEditing={timestampEditing}
+            onTranscriptChanged={handleTranscriptChanged}
           />
         )}
 
