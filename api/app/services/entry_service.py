@@ -30,6 +30,7 @@ class EntryService:
         word_count: int | None = None,
         callback_url: str | None = None,
         callback_secret: str | None = None,
+        asr_model: str | None = None,
     ) -> Entry:
         """Create a new entry"""
 
@@ -41,6 +42,7 @@ class EntryService:
             status=status,
             transcript=transcript,
             language=language,
+            asr_model=asr_model,
             user_id=user_id,
             project_id=project_id,
             file_size_bytes=file_size_bytes,
@@ -207,8 +209,15 @@ class EntryService:
 
         return entry
 
-    def requeue_for_transcription(self, entry_id: UUID) -> Entry | None:
-        """Clear transcript artifacts and put the entry back in the ASR worker's queue."""
+    def requeue_for_transcription(
+        self,
+        entry_id: UUID,
+        asr_model: str | None = None,
+    ) -> Entry | None:
+        """Clear transcript artifacts and put the entry back in the ASR worker's queue.
+
+        asr_model is the model to transcribe with (None: the worker's default).
+        """
 
         entry = self.get_entry(entry_id)
         if not entry:
@@ -220,6 +229,11 @@ class EntryService:
         # Manual edits belong to the transcript being replaced.
         forget_edits(self.db, entry)
         entry.summary = None
+        entry.summary_model = None
+        entry.asr_model = asr_model
+        # The worker records these again for the new transcript.
+        entry.transcription_provider = None
+        entry.transcription_model = None
         # Metrics describe the discarded transcript; leaving them non-NULL would
         # keep reporting words/duration for a transcript that no longer exists
         # and would hide the row from the backfill script.
@@ -234,14 +248,20 @@ class EntryService:
 
         return entry
 
-    def update_entry_summary(self, entry_id: UUID, summary: str) -> Entry | None:
-        """Update entry summary"""
+    def update_entry_summary(
+        self,
+        entry_id: UUID,
+        summary: str,
+        model: str | None = None,
+    ) -> Entry | None:
+        """Store a summary and the LLM model that wrote it."""
 
         entry = self.get_entry(entry_id)
         if not entry:
             return None
 
         entry.summary = summary
+        entry.summary_model = model
         self.db.commit()
         self.db.refresh(entry)
 

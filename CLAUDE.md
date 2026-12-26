@@ -430,6 +430,22 @@ The system uses dynamic provider initialization:
   summarises them and clears the flag. The summary is written only `WHERE transcript` still equals the one
   summarised. No retry; `POST /summary` always regenerates (no cache)
 
+### Model selection
+- `LLM_MODELS` / `ASR_MODELS` (API; `ASR_MODELS` also `worker-asr`): comma-separated ids or a JSON array of
+  ids / `{"id", "label", "description"}` (`app/core/model_options.py`, copied to the worker); parsed at
+  startup. `LLM_MODEL` / `ASR_MODEL` are the defaults and always allowed (`settings.*_model_options`)
+- Requests name a model: `model` (`LlmModelField`: `ChatRequest`, `SummaryRequest`), `asr_model`
+  (`AsrModelField`: `EntryCreate`, `UploadSessionCreate`, `EntryMetadataUpdate` only with
+  `regenerate_transcript`; upload form via `check_asr_model`). Outside the list: 422, nothing queued
+- `ChatService(model=...)` uses it for every call of a chat/summary; `ChatResponse`/`SummaryResponse.model`
+  name it, `entries.summary_model` stores it (also `summary_on_ready`)
+- `entries.asr_model` is the request (NULL = default); the worker's `ASRService.provider_for` returns
+  `provider.with_model(model)` (shallow copy, shared HTTP client; providers read `self.model` per call)
+  or, for a model missing from its `ASR_MODELS`, the default with a warning, and records
+  `transcription_provider` / `transcription_model`. `requeue_for_transcription(asr_model=)` clears both
+  and `summary_model`
+- MCP: `list_models`; `model` / `asr_model` on the chat, summary, upload, URL and metadata tools
+
 ### Transcript Editing
 - Lines (`app/services/transcript_lines.py`) always come from the ASR output: segments, else
   words grouped like the player, else plain text cut at sentences (≤300 chars, longer sentences
@@ -513,7 +529,8 @@ goes to the checked IP (original Host header and TLS name), bypassing `HTTP(S)_P
   - Maintains conversation context
   - `Accept: text/event-stream` returns server-sent events instead: `progress` (`map` done/total, `reduce`),
     then `answer` or `error`, with `: keep-alive` comments every 15 s; the UI uses it (fetch, not axios)
-- `POST /api/entries/{id}/summary` - Generate and store a summary (always regenerated)
+- `POST /api/entries/{id}/summary` - Generate and store a summary (always regenerated); optional body `{"model": ...}`
+- `GET /api/models` - The LLM/ASR models a request may name, with defaults (see "Model selection")
 
 ### Projects & Sharing
 - `POST /api/projects/` - Create project (creator becomes owner)

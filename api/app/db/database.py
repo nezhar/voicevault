@@ -14,6 +14,13 @@ _CALLBACK_COLUMNS = {
     "callback_url": "VARCHAR(2048)",
     "callback_secret": "VARCHAR(255)",
 }
+# Model selection (#23): what was asked for, what transcribed, what summarised
+_MODEL_COLUMNS = {
+    "asr_model": "VARCHAR(255)",
+    "transcription_provider": "VARCHAR(50)",
+    "transcription_model": "VARCHAR(255)",
+    "summary_model": "VARCHAR(255)",
+}
 _ORIGINAL_TRANSCRIPT_COLUMNS = (
     "original_transcript",
     "original_transcript_words",
@@ -99,6 +106,10 @@ def ensure_entry_schema() -> None:
         if column not in columns:
             statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} TEXT"))
 
+    for column, ddl in _MODEL_COLUMNS.items():
+        if column not in columns:
+            statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} {ddl}"))
+
     if "upload_sessions" in inspector.get_table_names():
         session_columns = {
             column["name"] for column in inspector.get_columns("upload_sessions")
@@ -108,6 +119,10 @@ def ensure_entry_schema() -> None:
                 statements.append(
                     text(f"ALTER TABLE upload_sessions ADD COLUMN {column} {ddl}"),
                 )
+        if "asr_model" not in session_columns:
+            statements.append(
+                text("ALTER TABLE upload_sessions ADD COLUMN asr_model VARCHAR(255)"),
+            )
 
     if not statements:
         return

@@ -22,6 +22,7 @@ class SummaryOnReadyTests(IsolatedAsyncioTestCase):
         self.chat = patch("app.services.summary_on_ready.ChatService").start()
         self.addCleanup(patch.stopall)
         self.chat.return_value.generate_summary = AsyncMock(return_value="Summary.")
+        self.chat.return_value.model = "llama-test"
 
     def create(self, on=True, status=EntryStatus.READY, transcript="Talk."):
         with patch.object(settings, "summary_on_ready", on), self.session() as db:
@@ -57,6 +58,10 @@ class SummaryOnReadyTests(IsolatedAsyncioTestCase):
         self.assertEqual(await self.drain(), 1)
         self.assertEqual(self.stored(flagged), ("Summary.", False))
         self.assertEqual(self.stored(unflagged), (None, False))
+        with self.session() as db:
+            # The default model wrote it; the stored summary says so.
+            self.chat.assert_called_with()
+            self.assertEqual(db.get(Entry, flagged).summary_model, "llama-test")
 
     async def test_waits_for_the_transcript_then_uses_the_stored_prompt(self):
         with self.session() as db:

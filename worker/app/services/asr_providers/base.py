@@ -6,6 +6,7 @@ exceed the provider's upload limit, shifting chunk timestamps) lives in
 ASRService, so a provider only has to talk to its API.
 """
 
+import copy
 from abc import ABC, abstractmethod
 from typing import Any
 
@@ -37,6 +38,18 @@ class TranscriptionProvider(ABC):
     def __init__(self, settings: Settings):
         self.settings = settings
         self.model = settings.asr_model or self.default_model
+
+    def with_model(self, model: str | None) -> "TranscriptionProvider":
+        """This provider transcribing with another model, sharing its HTTP clients.
+
+        Every provider reads self.model when it sends a request, so a shallow
+        copy is enough. None (or the current model) returns the provider itself.
+        """
+        if not model or model == self.model:
+            return self
+        other = copy.copy(self)
+        other.model = model
+        return other
 
     @property
     def max_upload_bytes(self) -> int | None:

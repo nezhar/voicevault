@@ -77,6 +77,14 @@ def ensure_entry_schema() -> None:
             text("ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)"),
         )
 
+    for column, ddl in (
+        ("asr_model", "VARCHAR(255)"),
+        ("transcription_provider", "VARCHAR(50)"),
+        ("transcription_model", "VARCHAR(255)"),
+    ):
+        if column not in columns:
+            statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} {ddl}"))
+
     if not statements:
         return
 

@@ -11,6 +11,7 @@ from app.api.routes import (
     auth,
     entries,
     groups,
+    models,
     oauth,
     projects,
     prompt_templates,
@@ -151,6 +152,7 @@ app.include_router(
     prefix="/api/capabilities",
     tags=["capabilities"],
 )
+app.include_router(models.router, prefix="/api/models", tags=["models"])
 
 
 @app.get("/")

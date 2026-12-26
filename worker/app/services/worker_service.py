@@ -196,6 +196,7 @@ class WorkerService:
 
             # Perform transcription (file_path contains S3 key)
             logger.info(f"Entry {entry.id}: Starting transcription process")
+            provider = self.asr_service.provider_for(getattr(entry, "asr_model", None))
             (
                 success,
                 transcript,
@@ -206,6 +207,7 @@ class WorkerService:
                 entry.file_path,
                 str(entry.id),
                 language=getattr(entry, "language", None) or None,
+                provider=provider,
             )
 
             # Debug logging to see what's returned
@@ -226,6 +228,8 @@ class WorkerService:
                     transcript,
                     words,
                     segments,
+                    transcription_provider=provider.name,
+                    transcription_model=provider.model,
                 )
                 logger.info(f"Successfully transcribed entry {entry.id}")
             else:

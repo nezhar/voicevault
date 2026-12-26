@@ -74,13 +74,16 @@ class ChatService:
     {transcript}. Shorter transcripts take one request, as before.
     """
 
-    def __init__(self):
+    def __init__(self, model: str | None = None):
+        """model: one of the LLM models offered (checked by the request schema);
+        None for LLM_MODEL. Every call of a chat or summary uses it."""
+
         if not settings.llm_base_url or not settings.llm_model:
             raise ValueError(
                 "LLM_BASE_URL and LLM_MODEL are required for the chat service",
             )
         self.base_url = settings.llm_base_url
-        self.model = settings.llm_model
+        self.model = model or settings.llm_model
         self.max_tokens = settings.llm_max_tokens
         self.extra_body = settings.llm_extra_body
         self.client = AsyncOpenAI(

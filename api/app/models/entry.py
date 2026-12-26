@@ -68,9 +68,17 @@ class Entry(Base):
     # Set at creation while SUMMARY_ON_READY is on; app/services/summary_on_ready.py
     # summarises the entry once it is READY and clears it.
     summary_pending = Column(Boolean, nullable=False, default=False)
+    # The LLM model that wrote `summary` (NULL for summaries from before #23).
+    summary_model = Column(String(255), nullable=True)
     speakers = Column(Text, nullable=True)
     additional_context = Column(Text, nullable=True)
     language = Column(String(16), nullable=True)
+    # ASR model asked for at upload or retranscription (one of ASR_MODELS); NULL
+    # means the worker's default. The worker records what it actually used in
+    # transcription_provider/transcription_model once the transcript is stored.
+    asr_model = Column(String(255), nullable=True)
+    transcription_provider = Column(String(50), nullable=True)
+    transcription_model = Column(String(255), nullable=True)
     # Consumption metrics, aggregated by the admin dashboard. Nullable because
     # entries that never reach READY legitimately have no duration or words,
     # and historic rows stay NULL until the backfill script runs.

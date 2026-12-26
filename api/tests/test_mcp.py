@@ -21,7 +21,14 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 import httpx
 import uvicorn
-from app.api.routes import auth, entries, projects, prompt_templates, uploads
+from app.api.routes import (
+    auth,
+    entries,
+    models,
+    projects,
+    prompt_templates,
+    uploads,
+)
 from app.core.config import AuthMode, Settings, settings
 from app.core.timeutils import utcnow
 from app.db.database import Base, get_db
@@ -140,6 +147,7 @@ class MCPTests(TestCase):
         for router, prefix in [
             (auth.router, "auth"),
             (entries.router, "entries"),
+            (models.router, "models"),
             (projects.router, "projects"),
             (prompt_templates.router, "prompt-templates"),
         ]:
@@ -228,7 +236,7 @@ class MCPTests(TestCase):
         )
         self.assertEqual(response.json()["result"]["protocolVersion"], "2025-11-25")
         tools = self.rpc("tools/list").json()["result"]["tools"]
-        self.assertEqual(len(tools), 22)
+        self.assertEqual(len(tools), 23)
         self.assertTrue(
             all("inputSchema" in tool and "outputSchema" in tool for tool in tools),
         )
@@ -400,6 +408,16 @@ class MCPTests(TestCase):
             "Shared",
         )
         self.assertEqual(self.data("list_prompt_templates"), {"templates": []})
+        with (
+            patch.object(settings, "llm_model", "llama-small"),
+            patch.object(settings, "llm_models", "llama-big"),
+        ):
+            models = self.data("list_models")
+        self.assertEqual(models["llm"]["default"], "llama-small")
+        self.assertEqual(
+            [option["id"] for option in models["llm"]["options"]],
+            ["llama-small", "llama-big"],
+        )
         listing = self.data(
             "list_entries",
             {
@@ -762,6 +780,7 @@ class MCPTests(TestCase):
 
     def test_chat_and_summary_preserve_rest_behavior(self):
         with patch("app.api.routes.entries.ChatService") as service:
+            service.return_value.model = "llama-test"
             service.return_value.chat_with_entry = AsyncMock(return_value="Answer")
             service.return_value.generate_summary = AsyncMock(
                 return_value="Saved summary",
@@ -832,6 +851,7 @@ class MCPTests(TestCase):
             "Standup: ship the upload tool.",
         )
         with patch("app.api.routes.entries.ChatService") as service:
+            service.return_value.model = "llama-test"
             service.return_value.chat_with_entry = AsyncMock(return_value="Ship it")
             self.assertEqual(
                 self.data(
@@ -1090,7 +1110,7 @@ class MCPTests(TestCase):
                     ClientSession(read, write) as client,
                 ):
                     await client.initialize()
-                    self.assertEqual(len((await client.list_tools()).tools), 22)
+                    self.assertEqual(len((await client.list_tools()).tools), 23)
                     for _ in range(3):
                         result = await client.call_tool("list_entries", {})
                         self.assertEqual(result.structuredContent["total"], expected)

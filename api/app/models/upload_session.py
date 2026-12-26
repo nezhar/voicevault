@@ -41,6 +41,7 @@ class UploadSession(Base):
     title = Column(String(255), nullable=True)
     filename = Column(String(255), nullable=True)
     language = Column(String(16), nullable=True)
+    asr_model = Column(String(255), nullable=True)
     project_id = Column(UUID(as_uuid=True), nullable=True)
     expected_size_bytes = Column(BigInteger, nullable=True)
     expected_sha256 = Column(String(64), nullable=True)

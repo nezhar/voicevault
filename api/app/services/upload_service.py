@@ -108,6 +108,7 @@ def ingest_upload(
     callback_url: str | None = None,
     callback_secret: str | None = None,
     on_stored: Callable[[Entry], None] | None = None,
+    asr_model: str | None = None,
 ) -> Entry:
     """Validate, create the entry, store the file, and queue it for the ASR worker.
 
@@ -134,6 +135,7 @@ def ingest_upload(
         source_type=SourceType.UPLOAD,
         filename=filename,
         language=language,
+        asr_model=asr_model,
         user_id=user.id,
         project_id=project_id,
         file_size_bytes=size,

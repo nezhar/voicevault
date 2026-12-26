@@ -118,6 +118,7 @@ behind a hosted API ([remote providers](#remote-providers)).
 |----------|---------|-------------|
 | `ASR_PROVIDER` | `groq` | ASR backend: `groq`, `whisper_asr`, `openai`, `cohere`, `deepgram`, `elevenlabs` or `assemblyai` |
 | `ASR_MODEL` | _(provider default)_ | Model name, as the provider expects it; `whisper-large-v3-turbo` for `groq` and `openai`, `cohere-transcribe-2.0` for `cohere`, `nova-3` for `deepgram`, `scribe_v3` for `elevenlabs`, `assemblyai-stt-3-7,universal-2` for `assemblyai`, not used by `whisper_asr` |
+| `ASR_MODELS` | _(empty)_ | Models users may pick per upload besides `ASR_MODEL`, for the same provider; see [choosing models](#choosing-models). Read by the API and `worker-asr` |
 | `ASR_MAX_FILE_SIZE` | _(provider limit)_ | Largest file (bytes) sent in one request; larger files are split into chunks. `0` disables the size check |
 | `ASR_MAX_DURATION` | _(provider limit)_ | Longest audio (seconds) sent in one request; longer audio is split into chunks. `0` disables the duration check |
 | `ASR_DIARIZE` | `false` | `true` keeps speaker labels on words and segments. Only `whisper_asr` supports it so far, see [speaker labels](#speaker-labels) |
@@ -415,6 +416,7 @@ no provider switch: point `LLM_BASE_URL` at the endpoint and name the model.
 | `LLM_BASE_URL` | — | Base URL of an OpenAI-compatible API (required) |
 | `LLM_API_KEY` | _(empty)_ | Bearer key for that endpoint; leave empty for keyless local servers |
 | `LLM_MODEL` | — | Model name exactly as the endpoint expects it (required) |
+| `LLM_MODELS` | _(empty)_ | Models users may pick per chat and summary besides `LLM_MODEL`, on the same endpoint; see [choosing models](#choosing-models) |
 | `LLM_MAX_TOKENS` | _(empty)_ | Reply token limit for chat and summaries; empty keeps 1024 for chat and 512 for summaries |
 | `LLM_EXTRA_BODY` | _(empty)_ | JSON object merged into every request body, for endpoint-specific options |
 | `LLM_TIMEOUT` | `120` | Seconds to wait for a complete reply, thinking included |
@@ -528,6 +530,44 @@ curl http://localhost:11434/api/tags
 On GPUs with less than 24 GiB, and without a GPU, Ollama's default context is 4096 tokens, smaller
 than VoiceVault's default sections of 8000: raise `OLLAMA_CONTEXT_LENGTH` or lower the chunk sizes,
 see [Hardware: context length](hardware.md#context-length).
+
+## Choosing models
+
+By default every chat, summary and transcription uses `LLM_MODEL` and `ASR_MODEL`.
+`LLM_MODELS` and `ASR_MODELS` let users pick another model per request, from a list
+you control:
+
+```bash
+# Comma-separated model ids...
+LLM_MODELS=llama-3.1-8b-instant,openai/gpt-oss-120b
+# ...or a JSON array of ids and {"id", "label", "description"} objects, needed when an
+# id contains a comma (AssemblyAI) or should carry a readable label. In .env, put
+# single quotes around it.
+ASR_MODELS='["universal-2", {"id": "assemblyai-stt-3-7,universal-2", "label": "Best available", "description": "Slam-1 with Universal-2 as fallback"}]'
+```
+
+- The default (`LLM_MODEL`, `ASR_MODEL`) is always allowed, listed or not, and is
+  offered first unless the list places it elsewhere. With a list unset there is
+  nothing to choose, and the UI shows no picker.
+- `GET /api/models` (and the MCP tool `list_models`) returns both lists with their
+  defaults. A request naming a model outside the list is refused with 422 before
+  anything is queued or sent to a provider.
+- The LLM choice is made per chat message (`model` in `POST /chat`) and per summary
+  (`model` in `POST /summary`); the answer names the model that wrote it, and the
+  entry stores the model of its summary (`summary_model`).
+- The ASR choice is made at upload, URL import, upload link and retranscription
+  (`asr_model`), and is stored with the entry. The worker records what actually
+  transcribed it in `transcription_provider` and `transcription_model`
+  (`transcription_model` stays empty for `whisper_asr`, whose server picks the model).
+- All models of a list run on the one configured endpoint (`LLM_BASE_URL`) or
+  provider (`ASR_PROVIDER`).
+- The API and `worker-asr` both read `ASR_MODELS`. Should the worker's list lack a
+  model that the API accepted (the lists differ, or one changed while entries were
+  queued), the worker uses `ASR_MODEL` and logs a warning; the entry then shows the
+  model that ran.
+
+A list that does not parse stops the API (and the worker) at startup with a message
+naming the variable.
 
 ## S3 Storage
 

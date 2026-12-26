@@ -33,7 +33,10 @@ from app.models.schemas import (
     EntryList,
     ChatRequest,
     ChatResponse,
+    SummaryRequest,
     SummaryResponse,
+    ASR_MODEL_DESCRIPTION,
+    check_asr_model,
     SubtitleFormat,
     TranscriptAnnotationResponse,
     TranscriptCorrectionList,
@@ -105,6 +108,7 @@ async def upload_file(
     title: str = Form(...),
     file: UploadFile = File(...),
     language: str | None = Form(default=None),
+    asr_model: str | None = Form(default=None, description=ASR_MODEL_DESCRIPTION),
     project_id: str | None = Form(default=None),
     callback_url: str | None = Form(default=None, description=CALLBACK_URL_DESCRIPTION),
     callback_secret: str | None = Form(
@@ -122,6 +126,7 @@ async def upload_file(
             callback_url,
             callback_secret,
         )
+        asr_model = check_asr_model(asr_model)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -154,6 +159,7 @@ async def upload_file(
         size=file_size,
         content_type=file.content_type,
         language=language,
+        asr_model=asr_model,
         project_id=target_project_id,
         callback_url=callback_url,
         callback_secret=callback_secret,
@@ -191,6 +197,7 @@ async def create_from_url(
         source_type=SourceType.URL,
         source_url=str(entry_data.source_url),
         language=entry_data.language,
+        asr_model=entry_data.asr_model,
         user_id=current_user.id,
         project_id=entry_data.project_id,
         callback_url=entry_data.callback_url,
@@ -439,7 +446,10 @@ async def update_entry_metadata(
                 detail="Cannot regenerate transcript: the entry is already queued or processing.",
             )
 
-        entry = entry_service.requeue_for_transcription(entry_id)
+        entry = entry_service.requeue_for_transcription(
+            entry_id,
+            asr_model=metadata_update.asr_model,
+        )
         if not entry:
             raise HTTPException(status_code=404, detail="Entry not found")
 
@@ -653,7 +663,11 @@ async def _chat_events(chat_service: ChatService, entry, message, history, promp
                 prompt_body=prompt_body,
                 on_progress=events.put,
             )
-            response = ChatResponse(message=reply, timestamp=datetime.utcnow())
+            response = ChatResponse(
+                message=reply,
+                timestamp=datetime.utcnow(),
+                model=chat_service.model,
+            )
             await events.put({"type": "answer", **response.model_dump(mode="json")})
         except Exception as e:
             logger.error(f"Chat error for entry {entry.id}: {str(e)}")
@@ -708,7 +722,8 @@ async def chat_with_entry(
     A transcript longer than CHAT_CHUNK_SIZE is read section by section first.
     With `Accept: text/event-stream` the reply is a stream of `data: {json}`
     events: `progress` (`stage` `map` with `done`/`total`, then `reduce`), then
-    `answer` (`message`, `timestamp`) or `error` (`detail`).
+    `answer` (`message`, `timestamp`, `model`) or `error` (`detail`). `model`
+    picks one of the LLM models GET /api/models offers.
     """
 
     entry = _entry_for(
@@ -734,7 +749,7 @@ async def chat_with_entry(
 
     # Initialize chat service
     try:
-        chat_service = ChatService()
+        chat_service = ChatService(model=chat_request.model)
     except ValueError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -786,6 +801,7 @@ async def chat_with_entry(
         return ChatResponse(
             message=response_message,
             timestamp=datetime.utcnow(),
+            model=chat_service.model,
         )
 
     except Exception as e:
@@ -950,10 +966,15 @@ async def download_entry_subtitles(
 async def generate_entry_summary(
     entry_id: UUID,
     request: Request,
+    summary_request: SummaryRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Generate an AI summary of the entry's transcript"""
+    """Generate an AI summary of the entry's transcript.
+
+    The body is optional; `model` picks one of the LLM models GET /api/models
+    offers. The model is stored with the summary (`summary_model`).
+    """
 
     entry = _entry_for(
         request,
@@ -980,7 +1001,9 @@ async def generate_entry_summary(
 
     # Initialize chat service
     try:
-        chat_service = ChatService()
+        chat_service = ChatService(
+            model=summary_request.model if summary_request else None,
+        )
     except ValueError as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -992,11 +1015,12 @@ async def generate_entry_summary(
         )
 
         # Update entry with summary
-        entry_service.update_entry_summary(entry_id, summary)
+        entry_service.update_entry_summary(entry_id, summary, chat_service.model)
 
         return SummaryResponse(
             summary=summary,
             timestamp=datetime.utcnow(),
+            model=chat_service.model,
         )
 
     except Exception as e:
