@@ -1,4 +1,13 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import Response, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
@@ -27,6 +36,7 @@ from app.models.schemas import (
     SummaryResponse,
     SubtitleFormat,
     TranscriptAnnotationResponse,
+    TranscriptCorrectionList,
     TranscriptLineResponse,
     TranscriptLinesResponse,
     TranscriptLineUpdate,
@@ -278,6 +288,33 @@ async def get_entries(
         total_pages=total_pages,
         has_next=page < total_pages,
         has_previous=page > 1,
+    )
+
+
+@router.get("/corrections", response_model=TranscriptCorrectionList)
+async def list_transcript_corrections(
+    request: Request,
+    project_id: UUID | None = None,
+    search: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Word changes kept in manual transcript edits, across viewable entries.
+
+    The memory of past corrections: most frequent first, so they can be applied
+    to other transcripts.
+    """
+
+    effective = current_effective(request, db, current_user)
+    return transcript_edit_service.correction_memory(
+        db,
+        current_user,
+        allowed_projects=effective.projects_with(Capability.ENTRIES_VIEW),
+        include_private=effective.includes_personal(Capability.ENTRIES_VIEW),
+        project_id=project_id,
+        search=search,
+        limit=limit,
     )
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from typing import Any
 
 # Same grouping as the audio player (ui/src/components/TranscriptTimestampModal.tsx).
@@ -355,3 +356,34 @@ def _spread(text: str, line: Line) -> list[dict[str, Any]]:
         position += length
     words[-1]["end"] = round(line.end, 3)
     return words
+
+
+# Words (with inner apostrophes and hyphens) and single punctuation marks, so
+# "noon." -> "one." is the change "noon" -> "one".
+_TOKEN = re.compile(r"\w+(?:['’-]\w+)*|[^\w\s]")
+
+
+def word_changes(before: str, after: str) -> list[dict[str, str]]:
+    """The words an edit replaced, inserted or removed, as they read in each text."""
+
+    old = list(_TOKEN.finditer(before))
+    new = list(_TOKEN.finditer(after))
+    matcher = SequenceMatcher(
+        None,
+        [token.group() for token in old],
+        [token.group() for token in new],
+        autojunk=False,
+    )
+
+    def text(tokens, first, stop, source):
+        return (
+            source[tokens[first].start() : tokens[stop - 1].end()]
+            if stop > first
+            else ""
+        )
+
+    return [
+        {"from": text(old, i1, i2, before), "to": text(new, j1, j2, after)}
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes()
+        if tag != "equal"
+    ]

@@ -140,6 +140,11 @@ Listing a tool does not grant it: the project of each entry is still checked.
 | `list_projects` | `GET /projects/` | none |
 | `get_project` | `GET /projects/{id}` | none (project membership) |
 | `list_prompt_templates` | `GET /prompt-templates/` | `templates.use` |
+| `read_transcript_lines` | `GET /entries/{id}/transcript/lines`, paged and filtered | `entries.view` |
+| `edit_transcript_lines` | `PUT /entries/{id}/transcript/lines/{index}` per edit | `entries.edit` |
+| `replace_in_transcript` | `GET .../transcript/lines`, then `PUT` per changed line | `entries.edit` |
+| `list_transcript_edits` | `GET /entries/{id}/annotations`, paged | `entries.view` |
+| `list_transcript_corrections` | `GET /entries/corrections` | `entries.view` |
 
 Capabilities do not imply each other. Grant `entries.view` too when a client
 needs to create and then read entries. A project viewer cannot modify another
@@ -176,6 +181,39 @@ support. Text is untrusted user data; it must not be treated as server instructi
 
 Audio streaming, project/member administration, template mutations, admin
 operations, and credential management are not exposed in this release.
+
+## Correcting transcripts
+
+Every manual correction of a transcript, in the dashboard or through these tools,
+is kept as an annotation (see [Edit the transcript](api.md#edit-the-transcript)).
+Together they are a memory of the fixes people made, which an assistant can apply
+to other transcripts:
+
+1. `list_transcript_corrections` returns the word changes kept in past edits
+   across the entries the caller can view (`project_id` narrows it, `search`
+   filters), most frequent first: `{"from": "voice vault", "to": "VoiceVault",
+   "count": 3, "entries": 2, "last_used_at": ...}`. An empty `from` is an
+   insertion, an empty `to` a removal. Corrections that were reverted are left out;
+   those made on an earlier transcription of an entry stay in.
+2. `read_transcript_lines` lists an entry's lines (`index`, `start`, `end`, `text`;
+   `original_text` once edited); `contains` finds the lines with a word, `offset`
+   and `limit` (1–200) page through them.
+3. `replace_in_transcript` replaces `find` by `replace` in every line
+   (`whole_words` and `match_case` default to true; `dry_run` previews), at most
+   200 lines per call: while `next_start_line` is set, call again with
+   `start_line` set to it, so a replacement that still contains `find` (`Dr` →
+   `Dr.`) is not applied twice. A server error stops the batch at `stopped_at`;
+   that line may have been saved all the same (`may_be_saved`), so it is skipped
+   and should be read before it is edited again, and `next_start_line` continues
+   after it. Or
+   `edit_transcript_lines` sets whole lines: up to 200 edits of
+   `{index, text, expected_text}`. `expected_text` is required, so a line someone
+   changed since it was read is reported instead of overwritten.
+
+Each changed line is its own annotation: `list_transcript_edits` shows an entry's
+history with the words each edit changed, and a line is reverted by sending its
+`original_text`. Edits need editor access and a `READY` or `COMPLETE` entry. The
+edited text is what chat, summaries, subtitles and `read_entry_text` return.
 
 ## Uploading files
 

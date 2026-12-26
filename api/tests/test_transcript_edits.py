@@ -11,7 +11,7 @@ from app.models.project import ProjectMember, ProjectRole
 from app.models.transcript_annotation import TranscriptAnnotation
 from app.models.user import User
 from app.services.entry_service import EntryService
-from app.services.transcript_lines import apply_edits, build_lines
+from app.services.transcript_lines import apply_edits, build_lines, word_changes
 from tests.test_uploads import UploadTestCase
 
 TRANSCRIPT = " Hello there. We meet at noon. Bye."
@@ -164,6 +164,29 @@ class TranscriptLineTests(TestCase):
             [line.text for line in build_lines(spaced, None, None)],
             ["a" * 299, "b" * 50],
         )
+
+    def test_word_changes_name_the_words_that_changed(self):
+        self.assertEqual(
+            word_changes("We meet at noon.", "We meet at one."),
+            [{"from": "noon", "to": "one"}],
+        )
+        self.assertEqual(
+            word_changes("the voice vault demo", "the VoiceVault demo"),
+            [{"from": "voice vault", "to": "VoiceVault"}],
+        )
+        self.assertEqual(
+            word_changes("so um we start", "so we start"),
+            [{"from": "um", "to": ""}],
+        )
+        self.assertEqual(
+            word_changes("don't stop", "do not stop"),
+            [{"from": "don't", "to": "do not"}],
+        )
+        self.assertEqual(
+            word_changes("e.g. this", "e.g., this"),
+            [{"from": "", "to": ","}],
+        )
+        self.assertEqual(word_changes("same", "same"), [])
 
 
 class TranscriptEditRouteTests(UploadTestCase):
@@ -446,3 +469,108 @@ class TranscriptEditRouteTests(UploadTestCase):
         )
         with self.session() as db:
             self.assertEqual(db.query(Entry).one().word_count, 9)
+
+    def entry_with(self, transcript, owner=None, project=True):
+        with self.session() as db:
+            entry = Entry(
+                title="Other",
+                source_type=SourceType.UPLOAD,
+                status=EntryStatus.READY,
+                transcript=transcript,
+                user_id=owner or self.alice_id,
+                project_id=self.project_id_uuid() if project else None,
+            )
+            db.add(entry)
+            db.commit()
+            return str(entry.id)
+
+    def corrections(self, token=None, **params):
+        response = self.client.get(
+            "/api/entries/corrections",
+            params=params,
+            headers=self.auth(token or self.full),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    def test_a_correction_repeated_in_one_line_counts_once(self):
+        other = self.entry_with("The foo and the foo.")
+        response = self.client.put(
+            f"/api/entries/{other}/transcript/lines/0",
+            json={"text": "The bar and the bar."},
+            headers=self.auth(self.full),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [
+                (item["from"], item["to"], item["count"])
+                for item in self.corrections()["corrections"]
+            ],
+            [("foo", "bar", 1)],
+        )
+
+    def test_kept_corrections_become_a_memory_across_entries(self):
+        self.assertEqual(self.edit(1, "We meet at one.").status_code, 200)
+        other = self.entry_with("The meeting is at noon. Bring notes.")
+        response = self.client.put(
+            f"/api/entries/{other}/transcript/lines/0",
+            json={"text": "The meeting is at one. Bring notes."},
+            headers=self.auth(self.full),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.edit(0, "Hello, there.").status_code, 200)
+
+        body = self.corrections()
+        self.assertEqual(body["total"], 2)
+        first, second = body["corrections"]
+        self.assertEqual(
+            (first["from"], first["to"], first["count"], first["entries"]),
+            ("noon", "one", 2, 2),
+        )
+        self.assertEqual((second["from"], second["to"], second["count"]), ("", ",", 1))
+        self.assertEqual(
+            [item["from"] for item in self.corrections(search="NOON")["corrections"]],
+            ["noon"],
+        )
+        self.assertEqual(self.corrections(limit=1)["total"], 2)
+        self.assertEqual(len(self.corrections(limit=1)["corrections"]), 1)
+
+        # History of one entry: each edit with the words it changed.
+        history = self.client.get(
+            self.url("/annotations"),
+            headers=self.auth(self.full),
+        )
+        self.assertEqual(
+            [edit["changes"] for edit in history.json()],
+            [[{"from": "", "to": ","}], [{"from": "noon", "to": "one"}]],
+        )
+
+    def test_reverted_corrections_are_forgotten_and_old_transcripts_remembered(self):
+        self.assertEqual(self.edit(1, "We meet at one.").status_code, 200)
+        self.assertEqual(self.edit(2, "Goodbye.").status_code, 200)
+        self.assertEqual(self.edit(2, "Bye.").status_code, 200)
+        with self.session() as db:
+            EntryService(db).requeue_for_transcription(UUID(self.entry_id))
+
+        body = self.corrections()
+        self.assertEqual(
+            [(item["from"], item["to"]) for item in body["corrections"]],
+            [("noon", "one")],
+        )
+
+    def test_the_memory_only_holds_entries_the_caller_may_view(self):
+        private = self.entry_with("A private remark.", project=False)
+        self.client.put(
+            f"/api/entries/{private}/transcript/lines/0",
+            json={"text": "A secret remark."},
+            headers=self.auth(self.full),
+        )
+        self.assertEqual(self.edit(1, "We meet at one.").status_code, 200)
+
+        mine = {(c["from"], c["to"]) for c in self.corrections()["corrections"]}
+        self.assertEqual(mine, {("private", "secret"), ("noon", "one")})
+        # Bob is an editor of the project, not of Alice's private entry.
+        bobs = {(c["from"], c["to"]) for c in self.corrections(self.bob)["corrections"]}
+        self.assertEqual(bobs, {("noon", "one")})
+        in_project = self.corrections(project_id=self.project_id)["corrections"]
+        self.assertEqual([(c["from"], c["to"]) for c in in_project], [("noon", "one")])

@@ -16,14 +16,21 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.entry import Entry, EntryStatus
 from app.models.transcript_annotation import TranscriptAnnotation
 from app.models.user import User
+from app.services.authz import viewable_entries_filter
 from app.services.entry_metrics import count_words, parse_json_list
-from app.services.transcript_lines import Line, apply_edits, build_lines, normalize_text
+from app.services.transcript_lines import (
+    Line,
+    apply_edits,
+    build_lines,
+    normalize_text,
+    word_changes,
+)
 
 EDITABLE_STATUSES = (EntryStatus.READY, EntryStatus.COMPLETE)
 
@@ -221,6 +228,82 @@ def annotation_history(db: Session, entry: Entry) -> list[TranscriptAnnotation]:
         .order_by(TranscriptAnnotation.created_at.desc())
         .all()
     )
+
+
+def correction_memory(
+    db: Session,
+    user: User,
+    allowed_projects: set[UUID] | None = None,
+    include_private: bool = True,
+    project_id: UUID | None = None,
+    search: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Corrections people kept, across the entries the caller may view.
+
+    A line counts with its last edit, also after a retranscription: a correction
+    reverted later is dropped. Identical word changes are merged and ranked by
+    how often they were made, so recurring fixes (names, terms, typical ASR
+    mistakes) come first.
+    """
+
+    entries = select(Entry.id).where(
+        viewable_entries_filter(user, allowed_projects, include_private),
+    )
+    if project_id is not None:
+        entries = entries.where(Entry.project_id == project_id)
+    annotations = (
+        db.query(TranscriptAnnotation)
+        .filter(TranscriptAnnotation.entry_id.in_(entries))
+        .order_by(TranscriptAnnotation.created_at, TranscriptAnnotation.id)
+        .all()
+    )
+    last: dict[tuple, TranscriptAnnotation] = {}
+    for annotation in annotations:
+        last[(annotation.entry_id, annotation.line_index, annotation.original_text)] = (
+            annotation
+        )
+
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for annotation in last.values():
+        if annotation.text == annotation.original_text:
+            continue
+        # count is lines: a change made twice in one line counts once.
+        changes = dict.fromkeys(
+            (change["from"], change["to"])
+            for change in word_changes(annotation.original_text, annotation.text)
+        )
+        for key in changes:
+            item = merged.setdefault(
+                key,
+                {
+                    "from": key[0],
+                    "to": key[1],
+                    "count": 0,
+                    "entries": set(),
+                    "last_used_at": None,
+                },
+            )
+            item["count"] += 1
+            item["entries"].add(annotation.entry_id)
+            if (
+                item["last_used_at"] is None
+                or annotation.created_at > item["last_used_at"]
+            ):
+                item["last_used_at"] = annotation.created_at
+
+    needle = search.casefold() if search else None
+    corrections = [
+        {**item, "entries": len(item["entries"])}
+        for item in merged.values()
+        if needle is None
+        or needle in item["from"].casefold()
+        or needle in item["to"].casefold()
+    ]
+    corrections.sort(
+        key=lambda item: (-item["count"], -item["last_used_at"].timestamp()),
+    )
+    return {"total": len(corrections), "corrections": corrections[:limit]}
 
 
 def forget_edits(db: Session, entry: Entry) -> None:

@@ -3,7 +3,7 @@ from enum import Enum
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.orm import Session
 
 from app.models.entry import Entry
@@ -122,6 +122,30 @@ def visible_entries_filter(user: User):
         Entry.project_id.in_(member_projects),
         Entry.project_id.in_(group_project_ids_select(user.id)),
     )
+
+
+def viewable_entries_filter(
+    user: User,
+    allowed_projects: set[UUID] | None = None,
+    include_private: bool = True,
+):
+    """Entries the user reaches, narrowed to where the caller holds entries.view.
+
+    allowed_projects / include_private come from the caller's effective
+    capabilities; allowed_projects None means every project.
+    """
+
+    clause = visible_entries_filter(user)
+    if allowed_projects is None and include_private:
+        return clause
+    scopes = []
+    if include_private:
+        scopes.append(Entry.project_id.is_(None))
+    if allowed_projects is None:
+        scopes.append(Entry.project_id.is_not(None))
+    elif allowed_projects:
+        scopes.append(Entry.project_id.in_(list(allowed_projects)))
+    return and_(clause, or_(*scopes)) if scopes else false()
 
 
 def require_entry_access(
