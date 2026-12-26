@@ -23,7 +23,8 @@ Production uses `compose.prod.yml`, which embeds code into images (no volume mou
 
 ### 1. Prepare a VPS
 
-Any Linux VPS with Docker and Docker Compose installed. Minimum: 2 vCPUs, 4 GB RAM.
+Any Linux VPS with Docker and Docker Compose installed. Minimum: 2 vCPUs, 4 GB RAM with cloud
+ASR and LLM providers; running either yourself needs more, see [Hardware](hardware.md).
 
 ### 2. Configure environment
 
