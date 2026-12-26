@@ -229,7 +229,7 @@ class WorkerService:
                     words,
                     segments,
                     transcription_provider=provider.name,
-                    transcription_model=provider.model,
+                    transcription_model=provider.model_used,
                 )
                 logger.info(f"Successfully transcribed entry {entry.id}")
             else:

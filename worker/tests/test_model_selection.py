@@ -74,6 +74,24 @@ class ProviderForTests(TestCase):
             self.assertIs(self.service.provider_for("whisper-1"), self.default)
         self.assertIn("not in ASR_MODELS", log.warning.call_args.args[0])
 
+    def test_a_server_that_picks_its_own_model_records_none(self):
+        # whisper-asr-webservice loads its model at startup; ASR_MODEL and a
+        # requested model never reach it, so neither is recorded as the one that ran.
+        service = ASRService(
+            provider=create_provider(
+                make_settings(
+                    asr_provider=ASRProvider.WHISPER_ASR,
+                    asr_model="large-v3",
+                    asr_models="large-v3, small",
+                ),
+            ),
+        )
+        self.assertIs(service.provider_for("small"), service.provider)
+        self.assertEqual(service.provider.model, "large-v3")
+        self.assertIsNone(service.provider.model_used)
+        self.assertEqual(self.default.model_used, "slam-1")
+        self.assertEqual(self.service.provider_for(ASSEMBLYAI).model_used, ASSEMBLYAI)
+
     def test_transcription_goes_through_the_chosen_provider(self):
         chosen = self.service.provider_for("universal-2")
         with (
@@ -87,7 +105,11 @@ class ProviderForTests(TestCase):
 
 class RecordedModelTests(IsolatedAsyncioTestCase):
     async def test_the_worker_records_provider_and_model(self):
-        provider = SimpleNamespace(name="assemblyai", model="universal-2")
+        provider = SimpleNamespace(
+            name="assemblyai",
+            model="universal-2",
+            model_used="universal-2",
+        )
         asr_service = MagicMock()
         asr_service.provider_for.return_value = provider
         asr_service.validate_audio_file.return_value = (True, None)

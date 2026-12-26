@@ -18,6 +18,8 @@ class WhisperASRProvider(TranscriptionProvider):
     name = "whisper_asr"
     # diarize=true returns speakers with ASR_ENGINE=whisperx and HF_TOKEN set
     supports_diarization = True
+    # The model is chosen when whisper-asr-webservice starts, not per request
+    sends_model = False
 
     def __init__(self, settings: Settings, http: httpx.Client | None = None):
         super().__init__(settings)

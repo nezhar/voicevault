@@ -53,7 +53,8 @@ class ASRService:
         allow (ASR_MODELS changed, or differs from the API's) falls back to the
         default, and the entry records the model that actually ran.
         """
-        if not model or model == self.provider.model:
+        # A server that picks its own model (whisper_asr) has nothing to switch.
+        if not model or model == self.provider.model or not self.provider.sends_model:
             return self.provider
         allowed = getattr(self.provider, "settings", settings).asr_model_ids
         if model not in allowed:

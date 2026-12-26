@@ -442,7 +442,8 @@ The system uses dynamic provider initialization:
 - `entries.asr_model` is the request (NULL = default); the worker's `ASRService.provider_for` returns
   `provider.with_model(model)` (shallow copy, shared HTTP client; providers read `self.model` per call)
   or, for a model missing from its `ASR_MODELS`, the default with a warning, and records
-  `transcription_provider` / `transcription_model`. `requeue_for_transcription(asr_model=)` clears both
+  `transcription_provider` / `transcription_model` (`provider.model_used`: None for a provider with
+  `sends_model = False`, i.e. whisper_asr, whose server picks the model; `provider_for` keeps the default). `requeue_for_transcription(asr_model=)` clears both
   and `summary_model`
 - MCP: `list_models`; `model` / `asr_model` on the chat, summary, upload, URL and metadata tools
 - UI: `useModels` (`ui/src/hooks/useModels.ts`) loads `GET /api/models` once per page;

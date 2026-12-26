@@ -34,6 +34,8 @@ class TranscriptionProvider(ABC):
     default_max_duration_seconds: float | None = None
     #: True when the provider asks its API for speaker labels with ASR_DIARIZE
     supports_diarization: bool = False
+    #: False when the server picks its own model and no request names one
+    sends_model: bool = True
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -50,6 +52,11 @@ class TranscriptionProvider(ABC):
         other = copy.copy(self)
         other.model = model
         return other
+
+    @property
+    def model_used(self) -> str | None:
+        """The model that transcribes, as recorded on the entry; None when unknown."""
+        return self.model if self.sends_model else None
 
     @property
     def max_upload_bytes(self) -> int | None:
