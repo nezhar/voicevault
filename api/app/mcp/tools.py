@@ -4,13 +4,14 @@ import base64
 import binascii
 import hashlib
 import math
+import re
 import shlex
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
 from mcp.types import ToolAnnotations
-from pydantic import Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 from app.mcp.adapter import RESTError, SafeToolError
 from app.models.entry import EntryStatus
@@ -22,6 +23,8 @@ PageSize = Annotated[int, Field(ge=1, le=100)]
 Offset = Annotated[int, Field(ge=0)]
 TextLimit = Annotated[int, Field(ge=1, le=20000)]
 SizeBytes = Annotated[int, Field(ge=1)]
+LineLimit = Annotated[int, Field(ge=1, le=200)]
+LineText = Annotated[str, Field(max_length=10000)]
 Sha256 = Annotated[str, Field(pattern=r"^[0-9a-fA-F]{64}$")]
 
 # Inline uploads ride inside the JSON-RPC request, which nginx caps at 2 MiB
@@ -49,6 +52,77 @@ EXTERNAL_WRITE = ToolAnnotations(
     destructiveHint=False,
     openWorldHint=True,
 )
+
+# Line edits one call applies; each is its own REST request and annotation.
+EDITS_PER_CALL = 200
+
+
+class LineEdit(BaseModel):
+    index: int = Field(ge=0, description="Line index from read_transcript_lines")
+    text: LineText = Field(description="New text of the whole line; empty removes it")
+    expected_text: LineText = Field(
+        description="The line's current text as read; the edit is refused if it changed since",
+    )
+
+
+def _line_view(line):
+    view = {
+        "index": line["index"],
+        "start": line["start"],
+        "end": line["end"],
+        "text": line["text"],
+        "edited": line["edited"],
+    }
+    if line.get("speaker"):
+        view["speaker"] = line["speaker"]
+    if line["edited"]:
+        view["original_text"] = line["original_text"]
+        view["edited_by"] = line["edited_by"]
+    return view
+
+
+async def _apply_line_edits(rest, entry_id, edits):
+    """Apply edits in order; a line that fails is reported and the rest still run.
+
+    Access is the same for every line, so a refusal is raised as the tool's
+    error. A server failure stops the batch, reporting what was saved before.
+    """
+
+    results = []
+    for position, edit in enumerate(edits):
+        try:
+            line = await rest.request(
+                "PUT",
+                f"/api/entries/{entry_id}/transcript/lines/{edit['index']}",
+                json={"text": edit["text"], "expected_text": edit["expected_text"]},
+            )
+        except RESTError as exc:
+            if exc.status_code in (401, 403):
+                raise
+            results.append(
+                {"index": edit["index"], "status": "error", "error": str(exc)},
+            )
+            if exc.status_code >= 500:
+                results.extend(
+                    {"index": rest_edit["index"], "status": "not_attempted"}
+                    for rest_edit in edits[position + 1 :]
+                )
+                break
+            continue
+        results.append(
+            {
+                "index": line["index"],
+                "status": "saved"
+                if line["text"] != edit["expected_text"]
+                else "unchanged",
+                "text": line["text"],
+            },
+        )
+    return {
+        "saved": sum(result["status"] == "saved" for result in results),
+        "failed": sum(result["status"] == "error" for result in results),
+        "results": results,
+    }
 
 
 def compact_entry(entry):
@@ -334,6 +408,149 @@ def register_tools(server, rest):
     async def generate_entry_summary(entry_id: UUID) -> dict[str, Any]:
         """Generate and SAVE/replace the summary for a READY entry. Requires entries.summarize/editor access; may incur provider charges."""
         return await rest.request("POST", f"/api/entries/{entry_id}/summary")
+
+    @server.tool(annotations=READ)
+    async def read_transcript_lines(
+        entry_id: UUID,
+        contains: str | None = None,
+        offset: Offset = 0,
+        limit: LineLimit = 100,
+    ) -> dict[str, Any]:
+        """Read a transcript as numbered lines for editing (entries.view). contains filters lines by text, case-insensitively; follow next_offset. Lines without timestamps (pasted text) have start/end null. Edited lines include original_text."""
+        result = await rest.request("GET", f"/api/entries/{entry_id}/transcript/lines")
+        lines = result["lines"]
+        if contains:
+            needle = contains.casefold()
+            lines = [line for line in lines if needle in line["text"].casefold()]
+        end = offset + limit
+        return {
+            "entry_id": str(entry_id),
+            "timed": result["timed"],
+            "edited": result["edited"],
+            "total_lines": len(result["lines"]),
+            "matching_lines": len(lines),
+            "offset": offset,
+            "next_offset": end if end < len(lines) else None,
+            "lines": [_line_view(line) for line in lines[offset:end]],
+        }
+
+    @server.tool(annotations=WRITE)
+    async def edit_transcript_lines(
+        entry_id: UUID,
+        edits: Annotated[
+            list[LineEdit],
+            Field(min_length=1, max_length=EDITS_PER_CALL),
+        ],
+    ) -> dict[str, Any]:
+        """Correct transcript lines (entries.edit, editor access; READY/COMPLETE entries). Each edit replaces one whole line and is stored as an annotation; the edited text is what chat, summaries and subtitles use. expected_text must be the line's current text (read it first); a changed line is reported as an error, not overwritten. Revert a line by sending its original_text. Failed lines do not stop the others."""
+        indexes = [edit.index for edit in edits]
+        if len(set(indexes)) != len(indexes):
+            raise SafeToolError("Each line may appear only once per call")
+        # Fails here, before any edit, when the entry is not visible.
+        result = await rest.request("GET", f"/api/entries/{entry_id}/transcript/lines")
+        unknown = sorted(set(indexes) - {line["index"] for line in result["lines"]})
+        if unknown:
+            raise SafeToolError(
+                f"Unknown line index {unknown[0]}; the transcript has "
+                f"{len(result['lines'])} lines (read_transcript_lines)",
+            )
+        return {"entry_id": str(entry_id)} | await _apply_line_edits(
+            rest,
+            entry_id,
+            [edit.model_dump() for edit in edits],
+        )
+
+    @server.tool(annotations=WRITE)
+    async def replace_in_transcript(
+        entry_id: UUID,
+        find: Annotated[str, Field(min_length=1, max_length=200)],
+        replace: Annotated[str, Field(max_length=200)],
+        whole_words: bool = True,
+        match_case: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Replace text in every line of a transcript (entries.edit, editor access), e.g. to apply a correction from list_transcript_corrections. Each changed line is saved as its own annotation, so every change can be reviewed and reverted. dry_run=true only previews. At most 200 lines per call; remaining_lines tells whether to call again."""
+        result = await rest.request("GET", f"/api/entries/{entry_id}/transcript/lines")
+        pattern = re.escape(find)
+        if whole_words:
+            pattern = rf"(?<!\w){pattern}(?!\w)"
+        compiled = re.compile(pattern, 0 if match_case else re.IGNORECASE)
+        matches = []
+        for line in result["lines"]:
+            new_text, count = compiled.subn(lambda _: replace, line["text"])
+            if count and new_text != line["text"]:
+                matches.append((line, new_text, count))
+        batch = matches[:EDITS_PER_CALL]
+        summary = {
+            "entry_id": str(entry_id),
+            "matched_lines": len(matches),
+            "occurrences": sum(count for _, _, count in matches),
+            "remaining_lines": len(matches) - len(batch),
+        }
+        if dry_run:
+            return summary | {
+                "dry_run": True,
+                "preview": [
+                    {"index": line["index"], "text": line["text"], "new_text": new_text}
+                    for line, new_text, _ in batch
+                ],
+            }
+        return summary | await _apply_line_edits(
+            rest,
+            entry_id,
+            [
+                {
+                    "index": line["index"],
+                    "text": new_text,
+                    "expected_text": line["text"],
+                }
+                for line, new_text, _ in batch
+            ],
+        )
+
+    @server.tool(annotations=READ)
+    async def list_transcript_edits(
+        entry_id: UUID,
+        offset: Offset = 0,
+        limit: LineLimit = 50,
+    ) -> dict[str, Any]:
+        """History of manual edits of one transcript (entries.view), newest first, with the words each edit changed. active=false: made on an earlier transcription, kept as a record."""
+        edits = await rest.request("GET", f"/api/entries/{entry_id}/annotations")
+        end = offset + limit
+        return {
+            "entry_id": str(entry_id),
+            "total": len(edits),
+            "offset": offset,
+            "next_offset": end if end < len(edits) else None,
+            "edits": [
+                {
+                    "line_index": edit["line_index"],
+                    "start": edit["start"],
+                    "previous_text": edit["previous_text"],
+                    "text": edit["text"],
+                    "original_text": edit["original_text"],
+                    "changes": edit["changes"],
+                    "active": edit["active"],
+                    "created_at": edit["created_at"],
+                    "author": (edit.get("author") or {}).get("display_name"),
+                }
+                for edit in edits[offset:end]
+            ],
+        }
+
+    @server.tool(annotations=READ)
+    async def list_transcript_corrections(
+        project_id: UUID | None = None,
+        search: Annotated[str, Field(max_length=200)] | None = None,
+        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+    ) -> dict[str, Any]:
+        """Memory of corrections people made in transcripts you can view (entries.view): word changes from -> to, most frequent first, with how many lines and entries carry them. Use it to fix recurring mistakes (names, terms, typical ASR errors) in other transcripts with read_transcript_lines(contains=...) and replace_in_transcript or edit_transcript_lines. Reverted corrections are not included."""
+        params = {"limit": limit}
+        if project_id:
+            params["project_id"] = str(project_id)
+        if search:
+            params["search"] = search
+        return await rest.request("GET", "/api/entries/corrections", params=params)
 
     @server.tool(annotations=READ)
     async def list_projects() -> dict[str, Any]:

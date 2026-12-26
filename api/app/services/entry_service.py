@@ -1,4 +1,4 @@
-from sqlalchemy import false, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from uuid import UUID
 import os
@@ -6,7 +6,7 @@ import os
 from app.core.config import settings
 from app.models.entry import Entry, EntryStatus, SourceType
 from app.models.user import User
-from app.services.authz import visible_entries_filter
+from app.services.authz import viewable_entries_filter
 from app.services.entry_metrics import count_words
 from app.services.transcript_edit_service import forget_edits
 
@@ -105,16 +105,9 @@ class EntryService:
         """
 
         query = self.db.query(Entry).filter(Entry.archived.is_(archived))
-        query = query.filter(visible_entries_filter(user))
-        if allowed_projects is not None or not include_private:
-            scopes = []
-            if include_private:
-                scopes.append(Entry.project_id.is_(None))
-            if allowed_projects is None:
-                scopes.append(Entry.project_id.is_not(None))
-            elif allowed_projects:
-                scopes.append(Entry.project_id.in_(list(allowed_projects)))
-            query = query.filter(or_(*scopes)) if scopes else query.filter(false())
+        query = query.filter(
+            viewable_entries_filter(user, allowed_projects, include_private),
+        )
 
         if project_id is not None:
             query = query.filter(Entry.project_id == project_id)

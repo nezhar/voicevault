@@ -423,6 +423,11 @@ The system uses dynamic provider initialization:
   need no changes. Reverting the last edit restores the ASR columns exactly
 - `requeue_for_transcription` and a status change to `NEW`/`IN_PROGRESS` call `forget_edits`:
   annotations stay, `active=false`, as memory of past corrections
+- `word_changes` (`transcript_lines.py`) diffs word tokens (punctuation separate) into
+  `{from, to}`; `correction_memory` merges them across entries as reusable corrections
+- MCP: `read_transcript_lines`, `edit_transcript_lines` (batch, `expected_text` required),
+  `replace_in_transcript` (`dry_run`), `list_transcript_edits`, `list_transcript_corrections`;
+  each changed line is one REST `PUT`, so one annotation (docs/mcp.md "Correcting transcripts")
 - UI: edit mode of `TranscriptTimestampModal` (save on blur/Enter, Ctrl+Enter for plain text,
   Esc undoes, 409 shows the other version); "Done editing" and closing wait for running saves and
   ask before dropping failed ones; App re-fetches the entry after each save
@@ -457,7 +462,8 @@ and content access" above.
 - `GET /api/entries/` - List entries with pagination (`?skip=0&limit=50`)
 - `GET /api/entries/{id}` - Get entry details including transcript
 - `GET /api/entries/{id}/subtitles?format=srt` - Download transcript as an `.srt` file built from ASR timestamps (`app/services/subtitle_service.py`); 404 when the entry has no timestamps
-- `GET /api/entries/{id}/transcript/lines` - Editable lines; `PUT .../transcript/lines/{index}` (`text`, optional `expected_text` → 409 when stale) edits one; `GET /api/entries/{id}/annotations` - every edit, newest first
+- `GET /api/entries/{id}/transcript/lines` - Editable lines; `PUT .../transcript/lines/{index}` (`text`, optional `expected_text` → 409 when stale) edits one; `GET /api/entries/{id}/annotations` - every edit, newest first, with word `changes`
+- `GET /api/entries/corrections` - Correction memory: word changes of each line's last edit across viewable entries (`viewable_entries_filter`), merged and ranked by count (`?project_id=&search=&limit=`)
 - `DELETE /api/entries/{id}` - Delete entry and S3 files
 - `PUT /api/entries/{id}/status` - Update entry status
 

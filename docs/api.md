@@ -335,10 +335,29 @@ ASR output is restored exactly. A text equal to the current one records nothing.
 
 `GET /api/entries/{id}/annotations` (view access, `entries.view`) lists every
 edit, newest first: `id`, `line_index`, `start`, `end`, `original_text` (ASR),
-`previous_text`, `text`, `active`, `created_at` and `author`. Nothing is ever
-rewritten. Regenerating the transcript, or setting the status back to `NEW` or
-`IN_PROGRESS`, replaces the ASR output: its edits are no longer applied and stay
-listed with `active: false`, as a record of the corrections made.
+`previous_text`, `text`, `changes` (the words this edit changed, e.g.
+`[{"from": "noon", "to": "one"}]`), `active`, `created_at` and `author`. Nothing
+is ever rewritten. Regenerating the transcript, or setting the status back to
+`NEW` or `IN_PROGRESS`, replaces the ASR output: its edits are no longer applied
+and stay listed with `active: false`, as a record of the corrections made.
+
+`GET /api/entries/corrections` (`entries.view`) is the memory of those
+corrections across every entry the caller can view: each line counts with its
+last edit (reverted corrections drop out, those on an earlier transcription stay),
+its word changes are merged, and the most frequent come first. Optional
+`project_id`, `search` (in either side) and `limit` (1–500, default 100). The MCP
+tools use it to apply recurring fixes to other transcripts (see
+[MCP](mcp.md#correcting-transcripts)).
+
+```json
+{
+  "total": 1,
+  "corrections": [
+    {"from": "voice vault", "to": "VoiceVault", "count": 3, "entries": 2,
+     "last_used_at": "2026-12-26T10:00:00Z"}
+  ]
+}
+```
 
 ---
 

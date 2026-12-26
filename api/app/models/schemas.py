@@ -23,6 +23,7 @@ from app.core.callbacks import (
     normalize_callback,
 )
 from app.core.capabilities import normalize_token_capabilities
+from app.services.transcript_lines import word_changes
 
 
 def _normalize_language(value: Any) -> Any:
@@ -257,6 +258,36 @@ class TranscriptAnnotationResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+    @computed_field
+    @property
+    def changes(self) -> list["WordChange"]:
+        """What this edit replaced, word by word (previous_text -> text)."""
+        return [
+            WordChange.model_validate(change)
+            for change in word_changes(self.previous_text, self.text)
+        ]
+
+
+class WordChange(BaseModel):
+    """Words as they read before and after; an empty side is an insertion or removal."""
+
+    model_config = {"populate_by_name": True}
+
+    from_text: str = Field(alias="from", serialization_alias="from")
+    to_text: str = Field(alias="to", serialization_alias="to")
+
+
+class TranscriptCorrection(WordChange):
+    # Lines that carry the change in their last edit, and their entries.
+    count: int
+    entries: int
+    last_used_at: UTCDatetime
+
+
+class TranscriptCorrectionList(BaseModel):
+    total: int
+    corrections: list[TranscriptCorrection]
 
 
 class EntryStatusUpdate(BaseModel):

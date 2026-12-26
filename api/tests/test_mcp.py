@@ -227,7 +227,7 @@ class MCPTests(TestCase):
         )
         self.assertEqual(response.json()["result"]["protocolVersion"], "2025-11-25")
         tools = self.rpc("tools/list").json()["result"]["tools"]
-        self.assertEqual(len(tools), 17)
+        self.assertEqual(len(tools), 22)
         self.assertTrue(
             all("inputSchema" in tool and "outputSchema" in tool for tool in tools),
         )
@@ -450,6 +450,206 @@ class MCPTests(TestCase):
         ).json()
         self.assertIn("error", resources)
         self.assertNotIn("a" * 100, json.dumps(resources))
+
+    def timed_entry(self, transcript, segments, project=False):
+        with self.session() as db:
+            entry = Entry(
+                title="Demo",
+                user_id=self.alice_id,
+                project_id=UUID(self.project_id) if project else None,
+                source_type=SourceType.UPLOAD,
+                status=EntryStatus.READY,
+                transcript=transcript,
+                transcript_segments=json.dumps(segments),
+            )
+            db.add(entry)
+            db.commit()
+            return str(entry.id)
+
+    def test_transcript_lines_are_read_edited_and_recorded(self):
+        entry_id = self.timed_entry(
+            " The voice vault demo. We meet at noon.",
+            [
+                {"start": 0.0, "end": 2.0, "text": " The voice vault demo."},
+                {"start": 2.0, "end": 4.0, "text": " We meet at noon."},
+            ],
+        )
+        lines = self.data("read_transcript_lines", {"entry_id": entry_id})
+        self.assertEqual(lines["total_lines"], 2)
+        self.assertEqual(
+            lines["lines"][1],
+            {
+                "index": 1,
+                "start": 2.0,
+                "end": 4.0,
+                "text": "We meet at noon.",
+                "edited": False,
+            },
+        )
+        found = self.data(
+            "read_transcript_lines",
+            {"entry_id": entry_id, "contains": "NOON"},
+        )
+        self.assertEqual((found["matching_lines"], found["lines"][0]["index"]), (1, 1))
+        page = self.data("read_transcript_lines", {"entry_id": entry_id, "limit": 1})
+        self.assertEqual(page["next_offset"], 1)
+
+        result = self.data(
+            "edit_transcript_lines",
+            {
+                "entry_id": entry_id,
+                "edits": [
+                    {
+                        "index": 1,
+                        "text": "We meet at one.",
+                        "expected_text": "We meet at noon.",
+                    },
+                    {
+                        "index": 0,
+                        "text": "Changed.",
+                        "expected_text": "Not the current text.",
+                    },
+                ],
+            },
+        )
+        self.assertEqual((result["saved"], result["failed"]), (1, 1))
+        self.assertEqual(result["results"][0]["status"], "saved")
+        self.assertIn("409", result["results"][1]["error"])
+
+        for edits, message in (
+            (
+                [
+                    {"index": 1, "text": "a", "expected_text": "b"},
+                    {"index": 1, "text": "c", "expected_text": "d"},
+                ],
+                "only once",
+            ),
+            ([{"index": 7, "text": "a", "expected_text": "b"}], "Unknown line index 7"),
+        ):
+            refused = self.call(
+                "edit_transcript_lines",
+                {"entry_id": entry_id, "edits": edits},
+            )
+            self.assertTrue(refused["isError"])
+            self.assertIn(message, refused["content"][0]["text"])
+
+        headers = {"Authorization": f"Bearer {self.full}"}
+        self.assertEqual(
+            self.client.get(f"/api/entries/{entry_id}", headers=headers).json()[
+                "transcript"
+            ],
+            " The voice vault demo. We meet at one.",
+        )
+        edited = self.data("read_transcript_lines", {"entry_id": entry_id})["lines"][1]
+        self.assertEqual(
+            (edited["original_text"], edited["edited_by"]),
+            ("We meet at noon.", "Alice"),
+        )
+        history = self.data("list_transcript_edits", {"entry_id": entry_id})
+        self.assertEqual(history["total"], 1)
+        self.assertEqual(
+            history["edits"][0]["changes"],
+            [{"from": "noon", "to": "one"}],
+        )
+        self.assertEqual(history["edits"][0]["author"], "Alice")
+
+    def test_corrections_are_learned_and_applied_to_other_transcripts(self):
+        first = self.timed_entry(
+            " The voice vault demo.",
+            [{"start": 0.0, "end": 2.0, "text": " The voice vault demo."}],
+        )
+        self.data(
+            "edit_transcript_lines",
+            {
+                "entry_id": first,
+                "edits": [
+                    {
+                        "index": 0,
+                        "text": "The VoiceVault demo.",
+                        "expected_text": "The voice vault demo.",
+                    },
+                ],
+            },
+        )
+        memory = self.data("list_transcript_corrections", {})
+        self.assertEqual(
+            [(c["from"], c["to"], c["count"]) for c in memory["corrections"]],
+            [("voice vault", "VoiceVault", 1)],
+        )
+
+        second = self.timed_entry(
+            " Voice vault ships today. The voice vaults are full. Ask voice vault.",
+            [
+                {"start": 0.0, "end": 2.0, "text": " Voice vault ships today."},
+                {"start": 2.0, "end": 4.0, "text": " The voice vaults are full."},
+                {"start": 4.0, "end": 6.0, "text": " Ask voice vault."},
+            ],
+            project=True,
+        )
+        arguments = {"entry_id": second, "find": "voice vault", "replace": "VoiceVault"}
+        preview = self.data("replace_in_transcript", arguments | {"dry_run": True})
+        self.assertEqual(preview["matched_lines"], 1)
+        self.assertEqual(preview["preview"][0]["new_text"], "Ask VoiceVault.")
+        self.assertFalse(
+            self.data("read_transcript_lines", {"entry_id": second})["edited"],
+        )
+
+        applied = self.data("replace_in_transcript", arguments | {"match_case": False})
+        self.assertEqual((applied["matched_lines"], applied["saved"]), (2, 2))
+        self.assertEqual(
+            [
+                line["text"]
+                for line in self.data("read_transcript_lines", {"entry_id": second})[
+                    "lines"
+                ]
+            ],
+            [
+                "VoiceVault ships today.",
+                "The voice vaults are full.",
+                "Ask VoiceVault.",
+            ],
+        )
+        memory = self.data("list_transcript_corrections", {"search": "vault"})
+        self.assertEqual(
+            {(c["from"], c["count"], c["entries"]) for c in memory["corrections"]},
+            {("voice vault", 2, 2), ("Voice vault", 1, 1)},
+        )
+
+        # Bob only views the project: he reads its memory but cannot edit.
+        self.assertEqual(
+            {
+                c["from"]
+                for c in self.data("list_transcript_corrections", {}, self.bob)[
+                    "corrections"
+                ]
+            },
+            {"voice vault", "Voice vault"},
+        )
+        denied = self.call(
+            "replace_in_transcript",
+            {"entry_id": second, "find": "ships", "replace": "launches"},
+            self.bob,
+        )
+        self.assertTrue(denied["isError"])
+        self.assertIn("403", denied["content"][0]["text"])
+        hidden = self.call("read_transcript_lines", {"entry_id": first}, self.bob)
+        self.assertIn("404", hidden["content"][0]["text"])
+        self.assertTrue(
+            self.call(
+                "edit_transcript_lines",
+                {
+                    "entry_id": second,
+                    "edits": [
+                        {
+                            "index": 0,
+                            "text": "a",
+                            "expected_text": "VoiceVault ships today.",
+                        },
+                    ],
+                },
+                self.read,
+            )["isError"],
+        )
 
     def test_resources_and_bounded_text(self):
         uri = f"voicevault://entries/{self.private_id}/transcript"
@@ -804,7 +1004,7 @@ class MCPTests(TestCase):
                     ClientSession(read, write) as client,
                 ):
                     await client.initialize()
-                    self.assertEqual(len((await client.list_tools()).tools), 17)
+                    self.assertEqual(len((await client.list_tools()).tools), 22)
                     for _ in range(3):
                         result = await client.call_tool("list_entries", {})
                         self.assertEqual(result.structuredContent["total"], expected)
