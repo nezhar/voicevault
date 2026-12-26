@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Entry, TranscriptLine, TranscriptLines } from '../types';
 
@@ -12,13 +12,6 @@ vi.mock('../services/api', () => ({
 }));
 
 import { TranscriptTimestampModal } from './TranscriptTimestampModal';
-
-// The open Dialog watches its panel's size; jsdom has no ResizeObserver.
-globalThis.ResizeObserver ??= class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-};
 
 const entry: Entry = {
   id: 'entry-1',
@@ -276,9 +269,17 @@ describe('TranscriptTimestampModal editing', () => {
   it('keeps a failed change unless the user discards it', async () => {
     getTranscriptLines.mockResolvedValue(timedLines);
     editTranscriptLine.mockRejectedValue(new Error('offline'));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const onClose = vi.fn();
     renderModal({ onClose });
+    const answer = async (button: 'Cancel' | 'Discard') => {
+      const question = await screen.findByRole('dialog', { name: 'Discard the unsaved line?' });
+      fireEvent.click(within(question).getByRole('button', { name: button }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole('dialog', { name: 'Discard the unsaved line?' }),
+        ).not.toBeInTheDocument(),
+      );
+    };
 
     const field = await screen.findByRole('textbox', { name: 'Transcript line at 00:00' });
     fireEvent.change(field, { target: { value: 'Hi there.' } });
@@ -286,17 +287,17 @@ describe('TranscriptTimestampModal editing', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This line could not be saved.');
 
     fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    await answer('Cancel');
     expect(field).toHaveValue('Hi there.');
 
+    // The footer button; the header's is named after the dialog.
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    await answer('Cancel');
     expect(onClose).not.toHaveBeenCalled();
 
-    confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await answer('Discard');
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-    confirm.mockRestore();
   });
 
   it('offers no editing without the permission or a finished transcript', () => {

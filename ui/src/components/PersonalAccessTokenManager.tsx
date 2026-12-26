@@ -17,7 +17,7 @@ import { errorFrom } from '../utils/errors';
 import { formatDateTime, formatRelative, parseApiDate } from '../utils/format';
 import { statusOf } from '../utils/tokens';
 import { CapabilityPicker } from './CapabilityPicker';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 import { CopyButton } from './CopyButton';
 import { IntegrationGuide } from './IntegrationGuide';
 import { SegmentedControl } from './SegmentedControl';

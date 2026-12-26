@@ -1,0 +1,168 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import { Entry, User } from './types';
+
+const {
+  getEntries,
+  getPromptTemplates,
+  getSystemPrompts,
+  listProjects,
+  deleteEntry,
+  deleteEntryOnUnload,
+  setArchived,
+} = vi.hoisted(() => ({
+  getEntries: vi.fn(),
+  getPromptTemplates: vi.fn(),
+  getSystemPrompts: vi.fn(),
+  listProjects: vi.fn(),
+  deleteEntry: vi.fn(),
+  deleteEntryOnUnload: vi.fn(),
+  setArchived: vi.fn(),
+}));
+
+vi.mock('./services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./services/api')>();
+  return {
+    ...actual,
+    entryApi: {
+      ...actual.entryApi,
+      getEntries,
+      getPromptTemplates,
+      getSystemPrompts,
+      deleteEntry,
+      deleteEntryOnUnload,
+      setArchived,
+    },
+    projectApi: { ...actual.projectApi, list: listProjects },
+  };
+});
+
+const user: User = { id: 'u1', email: 'bob@corp.com', display_name: 'Bob', is_admin: false };
+
+vi.mock('./context/AuthContext', () => ({
+  useAuth: () => ({
+    mode: 'oidc',
+    user,
+    isLoading: false,
+    isAuthenticated: true,
+    loginWithToken: vi.fn(),
+    logout: vi.fn(),
+    refresh: vi.fn(),
+  }),
+}));
+
+const makeEntry = (id: string, title: string, createdAt: string): Entry => ({
+  id,
+  title,
+  source_type: 'upload',
+  status: 'READY',
+  transcript: 'Hello there.',
+  created_at: createdAt,
+  updated_at: createdAt,
+  archived: false,
+  has_audio: false,
+  owner: { id: 'u1', display_name: 'Bob' },
+});
+
+const newer = makeEntry('e1', 'Weekly sync', '2026-04-03T10:00:00Z');
+const older = makeEntry('e2', 'Kickoff', '2026-04-01T10:00:00Z');
+
+const card = (title: string) => screen.queryByRole('heading', { name: title });
+const cardActions = (title: string) =>
+  within(card(title)!.closest('.flex.flex-col') as HTMLElement);
+
+describe('deleting and archiving entries from their cards', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    getEntries.mockReset().mockResolvedValue({ entries: [newer, older], total: 2 });
+    getPromptTemplates.mockReset().mockResolvedValue([]);
+    getSystemPrompts.mockReset().mockResolvedValue([]);
+    listProjects.mockReset().mockResolvedValue([]);
+    deleteEntry.mockReset().mockResolvedValue(undefined);
+    deleteEntryOnUnload.mockReset();
+    setArchived.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('deletes without asking, and Undo brings the entry back without calling the API', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 1/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(card('Weekly sync')).toBeInTheDocument();
+    expect(screen.getByText(/Showing 2 of 2/)).toBeInTheDocument();
+    // Back in its place: still the newest.
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Weekly sync', 'Kickoff']);
+
+    await act(() => vi.advanceTimersByTimeAsync(10000));
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('deletes once the undo window has passed, and a refresh meanwhile keeps it hidden', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(getEntries).toHaveBeenCalledTimes(2));
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 1 of 1/)).toBeInTheDocument();
+    expect(deleteEntry).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(deleteEntry).toHaveBeenCalledWith('e1');
+    expect(deleteEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a pending deletion when the page goes away', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(deleteEntryOnUnload).toHaveBeenCalledWith('e1');
+
+    // The toast running out afterwards does not delete a second time.
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(deleteEntry).not.toHaveBeenCalled();
+  });
+
+  it('puts the entry back and says so when the deletion fails', async () => {
+    deleteEntry.mockRejectedValue(new Error('offline'));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Delete entry' }));
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not delete “Weekly sync”');
+    expect(card('Weekly sync')).toBeInTheDocument();
+  });
+
+  it('archives without asking and undoes it from the toast', async () => {
+    setArchived.mockImplementation(async (_id: string, archived: boolean) => ({
+      ...newer,
+      archived,
+    }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+
+    fireEvent.click(cardActions('Weekly sync').getByRole('button', { name: 'Archive entry' }));
+    await waitFor(() => expect(card('Weekly sync')).not.toBeInTheDocument());
+    expect(setArchived).toHaveBeenCalledWith('e1', true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(card('Weekly sync')).toBeInTheDocument());
+    expect(setArchived).toHaveBeenLastCalledWith('e1', false);
+    expect(screen.getByText(/Showing 2 of 2/)).toBeInTheDocument();
+  });
+});

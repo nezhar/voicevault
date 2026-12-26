@@ -4,7 +4,7 @@ import { Trash2, Users } from 'lucide-react';
 import { adminApi } from '../services/api';
 import { Group, GroupDetail } from '../types';
 import { errorFrom } from '../utils/errors';
-import { ConfirmDialog } from './ConfirmDialog';
+import { ConfirmDialog } from './ui/ConfirmDialog';
 
 interface Props {
   /** Open the permission editor for a group. */
