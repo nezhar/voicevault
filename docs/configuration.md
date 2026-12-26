@@ -589,7 +589,7 @@ S3_ENDPOINT_URL=https://ewr1.vultrobjects.com
 | `PROCESSING_TIMEOUT` | `3600` | Worker processing timeout in seconds |
 | `WORKER_INTERVAL` | `10` | Seconds between worker poll cycles |
 | `BATCH_SIZE` | `5` | Entries processed per worker cycle |
-| `MAX_UPLOAD_SIZE` | `2147483648` | Maximum size (bytes) of an uploaded file or downloaded URL media (default 2 GB). Keep `client_max_body_size` in the nginx configs in sync. |
+| `MAX_UPLOAD_SIZE` | `2147483648` | Maximum size (bytes) of an uploaded file or downloaded URL media (default 2 GB). Read by the API, both workers and the `ui` container, whose nginx sets `client_max_body_size` from it (plus 1 MiB for the multipart form), so changing it in `.env` is enough with the compose files. A reverse proxy of your own in front of VoiceVault (such as [nginx-proxy.conf](nginx-proxy.conf)) has its own limit, which must be at least as large. |
 | `MAX_FILE_SIZE` | `26214400` | Upload limit (bytes) for the Groq ASR API (default 25 MB). `ASR_MAX_FILE_SIZE` takes precedence; see [ASR provider](#asr-provider). |
 | `CALLBACK_ALLOW_PRIVATE_NETWORKS` | `false` | `true` lets [processing callbacks](api.md#processing-callbacks) reach hosts on private, loopback and link-local addresses. Leave it off unless your receivers run on your own network: otherwise anyone who can upload could make the workers send requests to services there. Callbacks use `HTTP_PROXY`/`HTTPS_PROXY` only when this is `true`. Read by both workers. |
 | `UPLOAD_SESSION_TTL_MINUTES` | `60` | Minutes a single-use upload link stays valid before its upload starts. Links are created by the MCP `upload_file` tool and built from `PUBLIC_BASE_URL`, which must be set. See [MCP: uploading files](mcp.md#uploading-files). |
