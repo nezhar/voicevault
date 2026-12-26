@@ -1,0 +1,23 @@
+name: UI tests
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # vitest 4 and jsdom 29 need Node 20.19+ or 22.13+
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      # vite build does not check types, so nothing else in CI would catch type errors
+      - name: Type check
+        working-directory: ui
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Test components (vitest, jsdom)
+        working-directory: ui
+        run: npm test
