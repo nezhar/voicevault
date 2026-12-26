@@ -465,4 +465,40 @@ describe('the entry page', () => {
     const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
     expect(headings[0]).toBe('Weekly sync');
   });
+
+  it('puts the entry back when the Undo is clicked after going back to the list', async () => {
+    const pageOne = [
+      newer,
+      ...Array.from({ length: 11 }, (_, index) =>
+        makeEntry(`p1-${index}`, `Entry 1.${index}`, `2026-03-${10 + index}T10:00:00Z`),
+      ),
+    ];
+    const pageTwo = [makeEntry('p2-0', 'Entry 2.0', '2026-02-01T10:00:00Z')];
+    getEntries.mockImplementation(async (page: number) => ({
+      entries: page === 1 ? pageOne : pageTwo,
+      total: 13,
+    }));
+    setArchived.mockReset().mockImplementation(async (_id: string, archived: boolean) => ({
+      ...newer,
+      archived,
+    }));
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load More' }));
+    await screen.findByRole('heading', { name: 'Entry 2.0' });
+
+    fireEvent.click(screen.getByRole('link', { name: 'Weekly sync' }));
+    await screen.findByRole('heading', { level: 1, name: 'Weekly sync' });
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'All entries' }));
+    await screen.findByRole('heading', { name: 'Entry 2.0' });
+    expect(card('Weekly sync')).not.toBeInTheDocument();
+    expect(screen.getByText(/Showing 12 of 12/)).toBeInTheDocument();
+
+    fireEvent.click(undo);
+    await waitFor(() => expect(setArchived).toHaveBeenLastCalledWith('e1', false));
+    expect(await screen.findByRole('heading', { name: 'Weekly sync' })).toBeInTheDocument();
+    expect(screen.getByText(/Showing 13 of 13/)).toBeInTheDocument();
+  });
 });

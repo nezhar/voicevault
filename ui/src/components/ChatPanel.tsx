@@ -54,25 +54,28 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({ entry }) => {
   useEffect(() => () => pendingChat.current?.abort(), []);
 
   // Check if entry is ready for chat
-  const isEntryReady = entry.status === 'READY' && entry.transcript;
+  const isEntryReady = entry.status === 'READY' && !!entry.transcript;
+  const title = useRef(entry.title);
+  title.current = entry.title;
 
   useEffect(() => {
     scrollToEnd(messagesRef.current);
   }, [messages]);
 
-  // Initialize chat with welcome message
+  // A new conversation for each entry, and when its transcript becomes ready (again,
+  // after retranscription). Corrections and a new title keep the conversation.
   useEffect(() => {
     if (isEntryReady) {
       setMessages([
         {
           id: '1',
-          content: `Hi! I'm ready to help you analyze the content from "${entry.title}". You can ask me questions about the transcript, request summaries, or explore specific topics mentioned in the audio.`,
+          content: `Hi! I'm ready to help you analyze the content from "${title.current}". You can ask me questions about the transcript, request summaries, or explore specific topics mentioned in the audio.`,
           sender: 'assistant',
           timestamp: new Date(),
         },
       ]);
     }
-  }, [entry.title, isEntryReady]);
+  }, [entry.id, isEntryReady]);
 
   useEffect(() => {
     let isCurrent = true;

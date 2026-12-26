@@ -241,3 +241,29 @@ describe('ChatPanel model choice', () => {
     expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
   });
 });
+
+describe('ChatPanel beside an entry that changes', () => {
+  beforeEach(() => {
+    getPromptTemplates.mockResolvedValue([]);
+    chatWithEntry.mockResolvedValue({ message: 'Ana decided.', timestamp: '2026-04-03T10:00:00Z' });
+  });
+
+  it('keeps the conversation through corrections and a new title, not for another entry', async () => {
+    const { rerender } = render(<ChatPanel entry={readyEntry} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Who decided?' } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await screen.findByText('Ana decided.');
+
+    rerender(
+      <ChatPanel
+        entry={{ ...readyEntry, title: 'Q3 review', transcript: 'Corrected transcript content' }}
+      />,
+    );
+    expect(screen.getByText('Ana decided.')).toBeInTheDocument();
+    expect(screen.getByText('Who decided?')).toBeInTheDocument();
+
+    rerender(<ChatPanel entry={{ ...readyEntry, id: 'entry-2', title: 'Kickoff' }} />);
+    await waitFor(() => expect(screen.queryByText('Ana decided.')).not.toBeInTheDocument());
+    expect(screen.getByText(/content from "Kickoff"/)).toBeInTheDocument();
+  });
+});

@@ -100,10 +100,21 @@ export const EntryPage: React.FC<EntryPageProps> = ({
   const [archiving, setArchiving] = useState(false);
   const tabRefs = useRef<Partial<Record<EntryPanel, HTMLButtonElement | null>>>({});
 
+  const onEntryChangedRef = useRef(onEntryChanged);
+  onEntryChangedRef.current = onEntryChanged;
+  const entryRef = useRef(entry);
+  entryRef.current = entry;
+  // Shows a changed entry and tells the list. Called directly rather than from an
+  // effect, so an Undo toast that outlives the page still reaches the list.
+  const show = useCallback((updated: Entry) => {
+    entryRef.current = updated;
+    setEntry(updated);
+    onEntryChangedRef.current?.(updated);
+  }, []);
+
   const load = useCallback(async () => {
     try {
-      const loaded = await entryApi.getEntry(entryId);
-      setEntry(loaded);
+      show(await entryApi.getEntry(entryId));
       setLoadError(null);
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {
@@ -113,7 +124,7 @@ export const EntryPage: React.FC<EntryPageProps> = ({
         setLoadError((current) => current ?? 'failed');
       }
     }
-  }, [entryId]);
+  }, [entryId, show]);
 
   useEffect(() => {
     void load();
@@ -125,12 +136,6 @@ export const EntryPage: React.FC<EntryPageProps> = ({
     const timer = window.setInterval(() => void load(), POLL_MS);
     return () => window.clearInterval(timer);
   }, [processing, load]);
-
-  const onEntryChangedRef = useRef(onEntryChanged);
-  onEntryChangedRef.current = onEntryChanged;
-  useEffect(() => {
-    if (entry) onEntryChangedRef.current?.(entry);
-  }, [entry]);
 
   // The browser tab names the entry while it is open.
   const title = entry?.title;
@@ -201,7 +206,7 @@ export const EntryPage: React.FC<EntryPageProps> = ({
     selectTab(next);
   };
 
-  const handleSaved = (updated: Entry) => setEntry(updated);
+  const handleSaved = (updated: Entry) => show(updated);
 
   const handleTranscriptChanged = () => void load();
 
@@ -209,7 +214,7 @@ export const EntryPage: React.FC<EntryPageProps> = ({
     setArchiving(true);
     try {
       const updated = await entryApi.setArchived(entry.id, archived);
-      setEntry(updated);
+      show(updated);
       if (!isUndo) {
         toast.show({
           message: archived ? <>Archived {quoted(entry)}</> : <>Unarchived {quoted(entry)}</>,
@@ -232,7 +237,7 @@ export const EntryPage: React.FC<EntryPageProps> = ({
   };
 
   const handleMove = async (moved: Entry, projectId: string | null) => {
-    setEntry(await entryApi.moveToProject(moved.id, projectId));
+    show(await entryApi.moveToProject(moved.id, projectId));
   };
 
   const handleCopyTranscript = async () => {
@@ -437,11 +442,11 @@ export const EntryPage: React.FC<EntryPageProps> = ({
             'summary',
             <SummaryPanel
               entry={entry}
-              onSummarized={(summary, model) =>
-                setEntry((current) =>
-                  current ? { ...current, summary, summary_model: model } : current,
-                )
-              }
+              canEdit={rolePerms.canEdit}
+              onSummarized={(summary, model) => {
+                const current = entryRef.current;
+                if (current) show({ ...current, summary, summary_model: model });
+              }}
             />,
           )}
           {sidePanel(

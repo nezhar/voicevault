@@ -12,12 +12,15 @@ import { Button } from './ui/Button';
 
 interface SummaryPanelProps {
   entry: Entry;
+  // The user's role lets them change the entry (owner or project editor); writing a
+  // summary stores it, so it takes that as well as entries.summarize.
+  canEdit: boolean;
   // A new summary was stored, with the model that wrote it
   onSummarized: (summary: string, model: string | null) => void;
 }
 
 /** The stored summary and the model that wrote it; writes a new one on request. */
-export const SummaryPanel: React.FC<SummaryPanelProps> = ({ entry, onSummarized }) => {
+export const SummaryPanel: React.FC<SummaryPanelProps> = ({ entry, canEdit, onSummarized }) => {
   const can = useCan();
   const { models, choice, model, setModel } = useModelPreference('llm');
   const [writing, setWriting] = useState(false);
@@ -30,7 +33,7 @@ export const SummaryPanel: React.FC<SummaryPanelProps> = ({ entry, onSummarized 
 
   const hasTranscript =
     (entry.status === 'READY' || entry.status === 'COMPLETE') && !!entry.transcript?.trim();
-  const canSummarize = hasTranscript && can('entries.summarize', entry.project_id);
+  const canSummarize = hasTranscript && canEdit && can('entries.summarize', entry.project_id);
 
   const handleWrite = async () => {
     const forEntry = entry.id;

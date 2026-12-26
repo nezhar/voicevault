@@ -186,7 +186,7 @@ describe('SummaryPanel', () => {
   it('writes a summary with the chosen model', async () => {
     api.generateSummary.mockResolvedValue({ summary: 'Noon.', model: 'large' });
     const onSummarized = vi.fn();
-    render(<SummaryPanel entry={entry} onSummarized={onSummarized} />);
+    render(<SummaryPanel entry={entry} canEdit onSummarized={onSummarized} />);
 
     fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'large' } });
     fireEvent.click(screen.getByRole('button', { name: 'Write a summary' }));
@@ -199,6 +199,7 @@ describe('SummaryPanel', () => {
     render(
       <SummaryPanel
         entry={{ ...entry, summary: 'They meet at noon.', summary_model: 'small' }}
+        canEdit
         onSummarized={vi.fn()}
       />,
     );
@@ -211,7 +212,7 @@ describe('SummaryPanel', () => {
   it('says why writing failed', async () => {
     api.generateSummary.mockRejectedValue(new Error('down'));
     const onSummarized = vi.fn();
-    render(<SummaryPanel entry={entry} onSummarized={onSummarized} />);
+    render(<SummaryPanel entry={entry} canEdit onSummarized={onSummarized} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Write a summary' }));
     expect(
@@ -221,9 +222,24 @@ describe('SummaryPanel', () => {
     expect(screen.getByRole('button', { name: 'Write a summary' })).toBeEnabled();
   });
 
+  it('lets a viewer read the summary but not write one', async () => {
+    render(
+      <SummaryPanel
+        entry={{ ...entry, summary: 'They meet at noon.', summary_model: 'small' }}
+        canEdit={false}
+        onSummarized={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('They meet at noon.')).toBeInTheDocument();
+    expect(await screen.findByText('Written by Small model')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Write/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Model')).not.toBeInTheDocument();
+  });
+
   it('waits for a transcript, and for the right to summarize', () => {
     const { unmount } = render(
-      <SummaryPanel entry={{ ...entry, status: 'IN_PROGRESS' }} onSummarized={vi.fn()} />,
+      <SummaryPanel entry={{ ...entry, status: 'IN_PROGRESS' }} canEdit onSummarized={vi.fn()} />,
     );
     expect(
       screen.getByText('A summary can be written once the transcript is ready.'),
@@ -242,7 +258,7 @@ describe('SummaryPanel', () => {
     } as unknown as AuthState;
     render(
       <AuthContext.Provider value={auth}>
-        <SummaryPanel entry={entry} onSummarized={vi.fn()} />
+        <SummaryPanel entry={entry} canEdit onSummarized={vi.fn()} />
       </AuthContext.Provider>,
     );
     expect(screen.getByText('No summary yet.')).toBeInTheDocument();
