@@ -30,6 +30,7 @@ from app.mcp.tools import INLINE_UPLOAD_MAX_CHARS
 from app.models.entry import Entry, EntryStatus, SourceType
 from app.models.project import Project, ProjectMember, ProjectRole
 from app.models.user import User
+from app.services import transcript_edit_service
 from app.services.pat_service import ALL_PAT_PERMISSIONS, PATService
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -676,6 +677,52 @@ class MCPTests(TestCase):
             (second["saved"], second["remaining_lines"], second["next_start_line"]),
             (1, 0, None),
         )
+        self.assertEqual(
+            [
+                line["text"]
+                for line in self.data("read_transcript_lines", {"entry_id": entry_id})[
+                    "lines"
+                ]
+            ],
+            ["Dr. Ana.", "Dr. Bo.", "Dr. Cy."],
+        )
+
+    def test_a_server_error_resumes_at_the_line_it_failed_on(self):
+        entry_id = self.timed_entry(
+            " Dr Ana. Dr Bo. Dr Cy.",
+            [
+                {"start": 0.0, "end": 1.0, "text": " Dr Ana."},
+                {"start": 1.0, "end": 2.0, "text": " Dr Bo."},
+                {"start": 2.0, "end": 3.0, "text": " Dr Cy."},
+            ],
+        )
+        real_edit = transcript_edit_service.edit_line
+
+        def failing_on_line_one(db, entry, index, *args, **kwargs):
+            if index == 1:
+                raise transcript_edit_service.TranscriptEditError(503, "busy")
+            return real_edit(db, entry, index, *args, **kwargs)
+
+        arguments = {"entry_id": entry_id, "find": "Dr", "replace": "Dr."}
+        with (
+            patch("app.mcp.tools.EDITS_PER_CALL", 2),
+            patch.object(transcript_edit_service, "edit_line", failing_on_line_one),
+        ):
+            first = self.data("replace_in_transcript", arguments | {"start_line": 0})
+        self.assertEqual(
+            [result["status"] for result in first["results"]],
+            ["saved", "error"],
+        )
+        # Lines 1 and 2 were never changed, so the cursor must not skip them.
+        self.assertEqual(
+            (first["stopped_at"], first["remaining_lines"], first["next_start_line"]),
+            (1, 2, 1),
+        )
+        second = self.data(
+            "replace_in_transcript",
+            arguments | {"start_line": first["next_start_line"]},
+        )
+        self.assertEqual((second["saved"], second["next_start_line"]), (2, None))
         self.assertEqual(
             [
                 line["text"]

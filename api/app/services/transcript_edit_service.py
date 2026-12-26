@@ -268,11 +268,21 @@ def correction_memory(
     for annotation in last.values():
         if annotation.text == annotation.original_text:
             continue
-        for change in word_changes(annotation.original_text, annotation.text):
-            key = (change["from"], change["to"])
+        # count is lines: a change made twice in one line counts once.
+        changes = dict.fromkeys(
+            (change["from"], change["to"])
+            for change in word_changes(annotation.original_text, annotation.text)
+        )
+        for key in changes:
             item = merged.setdefault(
                 key,
-                {**change, "count": 0, "entries": set(), "last_used_at": None},
+                {
+                    "from": key[0],
+                    "to": key[1],
+                    "count": 0,
+                    "entries": set(),
+                    "last_used_at": None,
+                },
             )
             item["count"] += 1
             item["entries"].add(annotation.entry_id)

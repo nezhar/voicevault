@@ -85,10 +85,12 @@ async def _apply_line_edits(rest, entry_id, edits):
     """Apply edits in order; a line that fails is reported and the rest still run.
 
     Access is the same for every line, so a refusal is raised as the tool's
-    error. A server failure stops the batch, reporting what was saved before.
+    error. A server failure stops the batch, reporting what was saved before;
+    stopped_at names the line it failed on.
     """
 
     results = []
+    stopped_at = None
     for position, edit in enumerate(edits):
         try:
             line = await rest.request(
@@ -103,6 +105,7 @@ async def _apply_line_edits(rest, entry_id, edits):
                 {"index": edit["index"], "status": "error", "error": str(exc)},
             )
             if exc.status_code >= 500:
+                stopped_at = edit["index"]
                 results.extend(
                     {"index": rest_edit["index"], "status": "not_attempted"}
                     for rest_edit in edits[position + 1 :]
@@ -121,6 +124,7 @@ async def _apply_line_edits(rest, entry_id, edits):
     return {
         "saved": sum(result["status"] == "saved" for result in results),
         "failed": sum(result["status"] == "error" for result in results),
+        "stopped_at": stopped_at,
         "results": results,
     }
 
@@ -503,7 +507,7 @@ def register_tools(server, rest):
                     for line, new_text, _ in batch
                 ],
             }
-        return summary | await _apply_line_edits(
+        applied = await _apply_line_edits(
             rest,
             entry_id,
             [
@@ -515,6 +519,14 @@ def register_tools(server, rest):
                 for line, new_text, _ in batch
             ],
         )
+        if applied["stopped_at"] is not None:
+            # Resume at the line the server failed on: it and the lines after it
+            # were not changed (expected_text makes a retry of a saved line a no-op).
+            summary["remaining_lines"] = sum(
+                line["index"] >= applied["stopped_at"] for line, _, _ in matches
+            )
+            summary["next_start_line"] = applied["stopped_at"]
+        return summary | applied
 
     @server.tool(annotations=READ)
     async def list_transcript_edits(

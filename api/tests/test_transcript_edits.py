@@ -493,6 +493,22 @@ class TranscriptEditRouteTests(UploadTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    def test_a_correction_repeated_in_one_line_counts_once(self):
+        other = self.entry_with("The foo and the foo.")
+        response = self.client.put(
+            f"/api/entries/{other}/transcript/lines/0",
+            json={"text": "The bar and the bar."},
+            headers=self.auth(self.full),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [
+                (item["from"], item["to"], item["count"])
+                for item in self.corrections()["corrections"]
+            ],
+            [("foo", "bar", 1)],
+        )
+
     def test_kept_corrections_become_a_memory_across_entries(self):
         self.assertEqual(self.edit(1, "We meet at one.").status_code, 200)
         other = self.entry_with("The meeting is at noon. Bring notes.")

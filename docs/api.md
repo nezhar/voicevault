@@ -344,7 +344,9 @@ and stay listed with `active: false`, as a record of the corrections made.
 `GET /api/entries/corrections` (`entries.view`) is the memory of those
 corrections across every entry the caller can view: each line counts with its
 last edit (reverted corrections drop out, those on an earlier transcription stay),
-its word changes are merged, and the most frequent come first. Optional
+its word changes are merged, and the most frequent come first: `count` is the
+number of lines with the change (twice in one line counts once), `entries` the
+number of entries. Optional
 `project_id`, `search` (in either side) and `limit` (1–500, default 100). The MCP
 tools use it to apply recurring fixes to other transcripts (see
 [MCP](mcp.md#correcting-transcripts)).
