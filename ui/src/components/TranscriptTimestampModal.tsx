@@ -205,6 +205,12 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
   const editLineRefs = useRef<Array<HTMLDivElement | null>>([]);
   // Escape undoes a draft; the blur that follows must not save it.
   const discardOnBlurRef = useRef(false);
+  // Saves still running, and lines whose last save failed (their draft is
+  // kept): leaving edit mode or the dialog waits for the one and asks about
+  // the other, so no correction is dropped unseen.
+  const pendingSavesRef = useRef(new Set<Promise<boolean>>());
+  const failedLinesRef = useRef(new Set<number>());
+  const [leaving, setLeaving] = useState(false);
 
   const isEditing = editing && editable;
   const timedEditLines = useMemo(
@@ -361,11 +367,12 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       return next;
     });
 
-  const saveLine = async (line: EditableLine, text: string) => {
+  // True when the line holds the text: saved, or unchanged.
+  const persistLine = async (line: EditableLine, text: string): Promise<boolean> => {
     if (text === line.text) {
       clearDraft(line.index);
       setLineError(line.index, null);
-      return;
+      return true;
     }
     setSaving((prev) => ({ ...prev, [line.index]: true }));
     setLineError(line.index, null);
@@ -376,6 +383,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       );
       clearDraft(line.index);
       onTranscriptChanged?.(entry.id);
+      return true;
     } catch (err) {
       if (axios.isAxiosError(err) && err.response?.status === 409) {
         // Someone saved this line first: show their text, keep ours to retry.
@@ -390,6 +398,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       } else {
         setLineError(line.index, errorFrom(err, 'This line could not be saved.'));
       }
+      return false;
     } finally {
       setSaving((prev) => {
         const next = { ...prev };
@@ -397,6 +406,17 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
         return next;
       });
     }
+  };
+
+  const saveLine = (line: EditableLine, text: string): Promise<boolean> => {
+    const save = persistLine(line, text).then((saved) => {
+      if (saved) failedLinesRef.current.delete(line.index);
+      else failedLinesRef.current.add(line.index);
+      return saved;
+    });
+    pendingSavesRef.current.add(save);
+    void save.finally(() => pendingSavesRef.current.delete(save));
+    return save;
   };
 
   const handleLineKeyDown = (
@@ -408,6 +428,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       event.preventDefault();
       event.stopPropagation();
       discardOnBlurRef.current = true;
+      failedLinesRef.current.delete(line.index);
       clearDraft(line.index);
       setLineError(line.index, null);
       event.currentTarget.blur();
@@ -422,6 +443,44 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
       event.preventDefault();
       event.currentTarget.blur();
     }
+  };
+
+  // Wait for running saves; true when no draft is left unsaved, or the user
+  // agrees to discard those that failed.
+  const settleEdits = async (): Promise<boolean> => {
+    setLeaving(true);
+    try {
+      await Promise.all([...pendingSavesRef.current]);
+    } finally {
+      setLeaving(false);
+    }
+    const failed = failedLinesRef.current.size;
+    if (!failed) return true;
+    const discard = window.confirm(
+      failed === 1
+        ? 'One line could not be saved. Discard your change to it?'
+        : `${failed} lines could not be saved. Discard your changes to them?`,
+    );
+    if (discard) failedLinesRef.current.clear();
+    return discard;
+  };
+
+  const handleToggleEditing = async () => {
+    if (!isEditing) {
+      setEditing(true);
+      return;
+    }
+    if (!(await settleEdits())) return;
+    // Editing again loads the lines afresh, with others' edits.
+    setEditLines(null);
+    setDrafts({});
+    setLineErrors({});
+    setEditing(false);
+  };
+
+  const handleClose = async () => {
+    if (isEditing && !(await settleEdits())) return;
+    onClose();
   };
 
   const handleLineBlur = (event: React.FocusEvent<HTMLTextAreaElement>, line: EditableLine) => {
@@ -445,7 +504,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
 
   return (
     <Transition show={isOpen} as={Fragment}>
-      <Dialog as="div" className="relative z-50" onClose={onClose}>
+      <Dialog as="div" className="relative z-50" onClose={() => void handleClose()}>
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-150"
@@ -492,7 +551,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                   </div>
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={() => void handleClose()}
                     className="ml-3 rounded-md p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
                     aria-label={entry.has_audio ? 'Close audio player' : 'Close transcript'}
                   >
@@ -571,19 +630,14 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                       {editable && (
                         <button
                           type="button"
-                          onClick={() => {
-                            // Editing again loads the lines afresh, with others' edits.
-                            if (isEditing) {
-                              setEditLines(null);
-                              setDrafts({});
-                              setLineErrors({});
-                            }
-                            setEditing(!isEditing);
-                          }}
-                          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
+                          onClick={() => void handleToggleEditing()}
+                          disabled={leaving}
+                          className="ml-auto inline-flex min-h-10 items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-60"
                           aria-pressed={isEditing}
                         >
-                          {isEditing ? (
+                          {leaving ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : isEditing ? (
                             <Check className="h-4 w-4" />
                           ) : (
                             <PenLine className="h-4 w-4" />
@@ -798,7 +852,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
                   <SubtitleDownloadButton entry={entry} />
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={() => void handleClose()}
                     className="ml-auto inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
                   >
                     Close

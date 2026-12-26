@@ -413,7 +413,8 @@ The system uses dynamic provider initialization:
 
 ### Transcript Editing
 - Lines (`app/services/transcript_lines.py`) always come from the ASR output: segments, else
-  words grouped like the player, else plain text cut at sentences (~300 chars, no timecodes),
+  words grouped like the player, else plain text cut at sentences (≤300 chars, longer sentences
+  cut at spaces, no timecodes),
   so a line's index never changes while the transcript exists
 - `app/services/transcript_edit_service.py`: an edit appends a `TranscriptAnnotation` row (never
   rewritten; revert = edit back to the ASR text). The first edit copies the ASR output to
@@ -423,7 +424,8 @@ The system uses dynamic provider initialization:
 - `requeue_for_transcription` and a status change to `NEW`/`IN_PROGRESS` call `forget_edits`:
   annotations stay, `active=false`, as memory of past corrections
 - UI: edit mode of `TranscriptTimestampModal` (save on blur/Enter, Ctrl+Enter for plain text,
-  Esc undoes, 409 shows the other version); App re-fetches the entry after each save
+  Esc undoes, 409 shows the other version); "Done editing" and closing wait for running saves and
+  ask before dropping failed ones; App re-fetches the entry after each save
 
 ### S3 Storage Pattern
 Both API and workers use S3-compatible storage (`s3_service.py`):

@@ -243,13 +243,60 @@ describe('TranscriptTimestampModal editing', () => {
     expect(await screen.findAllByRole('textbox')).toHaveLength(2);
 
     fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
     expect(screen.getByText('We meet at noon.')).toBeInTheDocument();
 
     // Editing again loads the lines afresh, with edits made by others meanwhile.
     fireEvent.click(screen.getByRole('button', { name: 'Edit transcript' }));
     expect(await screen.findAllByRole('textbox')).toHaveLength(2);
     expect(getTranscriptLines).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves edit mode only once a running save has finished', async () => {
+    // Codex on #77: "Done editing" used to drop a save still in flight.
+    getTranscriptLines.mockResolvedValue(timedLines);
+    let finish: (value: TranscriptLine) => void = () => {};
+    editTranscriptLine.mockReturnValue(
+      new Promise<TranscriptLine>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    renderModal();
+
+    const field = await screen.findByRole('textbox', { name: 'Transcript line at 00:00' });
+    fireEvent.change(field, { target: { value: 'Hi there.' } });
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(2);
+    finish(line({ text: 'Hi there.', edited: true }));
+    await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument());
+  });
+
+  it('keeps a failed change unless the user discards it', async () => {
+    getTranscriptLines.mockResolvedValue(timedLines);
+    editTranscriptLine.mockRejectedValue(new Error('offline'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const onClose = vi.fn();
+    renderModal({ onClose });
+
+    const field = await screen.findByRole('textbox', { name: 'Transcript line at 00:00' });
+    fireEvent.change(field, { target: { value: 'Hi there.' } });
+    fireEvent.blur(field);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This line could not be saved.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(field).toHaveValue('Hi there.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2));
+    expect(onClose).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    confirm.mockRestore();
   });
 
   it('offers no editing without the permission or a finished transcript', () => {

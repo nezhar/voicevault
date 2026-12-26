@@ -143,6 +143,28 @@ class TranscriptLineTests(TestCase):
         emptied = apply_edits(transcript, None, None, lines, {0: ""})[0]
         self.assertEqual(emptied, " ".join(line.text for line in lines[1:]))
 
+    def test_a_sentence_without_breaks_is_cut_into_editable_lines(self):
+        # Codex on #77: a 12,000-character sentence was a single line, longer
+        # than an edit may be.
+        words = " ".join(f"word{i}" for i in range(2000))
+        lines = build_lines(words, None, None)
+        self.assertGreater(len(lines), 30)
+        for line in lines:
+            self.assertLessEqual(len(line.text), 300)
+            self.assertEqual(line.text, line.text.strip())
+        self.assertEqual(" ".join(line.text for line in lines), words)
+
+        unspaced = "字" * 1000
+        lines = build_lines(unspaced, None, None)
+        self.assertEqual([len(line.text) for line in lines], [300, 300, 300, 100])
+        self.assertEqual("".join(line.text for line in lines), unspaced)
+
+        spaced = "a" * 299 + "   " + "b" * 50
+        self.assertEqual(
+            [line.text for line in build_lines(spaced, None, None)],
+            ["a" * 299, "b" * 50],
+        )
+
 
 class TranscriptEditRouteTests(UploadTestCase):
     def setUp(self):
@@ -384,6 +406,20 @@ class TranscriptEditRouteTests(UploadTestCase):
             entry = db.query(Entry).one()
             self.assertIsNone(entry.original_transcript)
             self.assertFalse(db.query(TranscriptAnnotation).one().active)
+
+    def test_a_long_pasted_sentence_can_be_edited(self):
+        words = " ".join(f"word{i}" for i in range(2000))
+        with self.session() as db:
+            entry = db.query(Entry).one()
+            entry.transcript = words
+            entry.transcript_segments = None
+            entry.transcript_words = None
+            db.commit()
+
+        first = self.lines()["lines"][0]["text"]
+        response = self.edit(0, "Corrected start.", expected_text=first)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(self.entry()["transcript"].startswith("Corrected start. word"))
 
     def test_a_pasted_transcript_is_edited_without_timecodes(self):
         with self.session() as db:

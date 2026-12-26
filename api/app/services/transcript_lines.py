@@ -28,6 +28,7 @@ SENTENCE_END = re.compile(r"[.!?…][\"')\]]?$")
 PLAIN_LINE_CHARS = 300
 _SENTENCE_BREAK = re.compile(r"[.!?…。！？][\"')\]»”」』]*(\s+)")
 _PARAGRAPH = re.compile(r"[^\n]+")
+_SPACE = re.compile(r"\s+")
 
 
 @dataclass(frozen=True)
@@ -135,9 +136,13 @@ def _word_lines(words: list[Any]) -> list[Line]:
 def _plain_lines(transcript: str) -> list[Line]:
     spans: list[tuple[int, int]] = []
     for paragraph in _PARAGRAPH.finditer(transcript):
-        sentences = _sentences(paragraph.group(), paragraph.start())
+        pieces = [
+            piece
+            for start, stop in _sentences(paragraph.group(), paragraph.start())
+            for piece in _bounded(transcript, start, stop)
+        ]
         first = last = None
-        for start, stop in sentences:
+        for start, stop in pieces:
             if first is not None and stop - first > PLAIN_LINE_CHARS:
                 spans.append((first, last))
                 first = None
@@ -170,6 +175,30 @@ def _sentences(paragraph: str, offset: int) -> list[tuple[int, int]]:
             stop -= len(text) - len(text.rstrip())
             stripped.append((offset + start, offset + stop))
     return stripped
+
+
+def _bounded(transcript: str, start: int, stop: int) -> list[tuple[int, int]]:
+    """A sentence longer than PLAIN_LINE_CHARS cut at spaces, or anywhere without one.
+
+    Keeps every line short enough to send back as an edit, however the
+    transcript was written.
+    """
+
+    spans = []
+    while stop - start > PLAIN_LINE_CHARS:
+        window = transcript[start : start + PLAIN_LINE_CHARS + 1]
+        gaps = [gap for gap in _SPACE.finditer(window) if gap.start() > 0]
+        if gaps:
+            spans.append((start, start + gaps[-1].start()))
+            start += gaps[-1].end()
+            # The gap may run on past the window.
+            while start < stop and transcript[start].isspace():
+                start += 1
+        else:
+            spans.append((start, start + PLAIN_LINE_CHARS))
+            start += PLAIN_LINE_CHARS
+    spans.append((start, stop))
+    return spans
 
 
 def normalize_text(line: Line, text: str) -> str:

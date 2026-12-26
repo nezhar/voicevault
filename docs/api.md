@@ -291,8 +291,8 @@ summaries, subtitles, search and MCP use. The dashboard's player has the editor:
 
 Lines come from the ASR output: one per segment; without segments, words grouped
 like the player groups them; without timestamps (a pasted transcript), a
-paragraph cut at sentence ends into lines of about 300 characters, with
-`start`/`end` `null`. An edited timed line keeps its timecodes; its words get
+paragraph cut at sentence ends into lines of at most 300 characters (a longer
+sentence is cut at spaces), with `start`/`end` `null`. An edited timed line keeps its timecodes; its words get
 timestamps spread across the line, so the player and subtitles keep following
 the audio.
 
