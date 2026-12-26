@@ -38,6 +38,12 @@ export interface Entry {
   error_message?: string;
   project_id?: string | null;
   owner?: { id: string; display_name: string } | null;
+  // ASR model asked for (null: the server default) and the provider and model that
+  // actually wrote the transcript; the LLM model that wrote the summary.
+  asr_model?: string | null;
+  transcription_provider?: string | null;
+  transcription_model?: string | null;
+  summary_model?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -70,6 +76,8 @@ export interface EntryMetadataUpdate {
   language?: string | null;
   language_set?: boolean;
   regenerate_transcript?: boolean;
+  // Only together with regenerate_transcript; omitted: the server default
+  asr_model?: string | null;
 }
 
 export interface EntryCreate {
@@ -77,6 +85,7 @@ export interface EntryCreate {
   source_url?: string;
   language?: string | null;
   project_id?: string | null;
+  asr_model?: string | null;
 }
 
 export interface EntryTranscriptCreate {
@@ -105,11 +114,15 @@ export interface ChatMessage {
 export interface ChatRequest {
   message: string;
   conversation_history?: ChatMessage[];
+  // One of GET /api/models' LLM options; omitted: LLM_MODEL
+  model?: string | null;
 }
 
 export interface ChatResponse {
   message: string;
   timestamp: string;
+  // The LLM model that wrote the answer (servers before model selection send none)
+  model?: string;
 }
 
 // Progress of a chat answered from a long transcript: sections read so far,
@@ -126,6 +139,26 @@ export type ChatStreamEvent =
 export interface SummaryResponse {
   summary: string;
   timestamp: string;
+  model?: string;
+}
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  description?: string | null;
+}
+
+export interface ModelChoice {
+  // Used when a request names no model; null for ASR when the worker's provider
+  // picks its own default
+  default: string | null;
+  options: ModelOption[];
+}
+
+/** GET /api/models: what a chat or summary (llm) and a transcription (asr) may name. */
+export interface ModelsResponse {
+  llm: ModelChoice;
+  asr: ModelChoice;
 }
 
 export interface PromptTemplate {

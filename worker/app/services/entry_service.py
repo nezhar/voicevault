@@ -193,8 +193,14 @@ class EntryService:
         transcript: str,
         transcript_words: list[dict[str, Any]] | None = None,
         transcript_segments: list[dict[str, Any]] | None = None,
+        transcription_provider: str | None = None,
+        transcription_model: str | None = None,
     ) -> bool:
-        """Update entry transcript plus word/segment timestamps, then mark as READY"""
+        """Update entry transcript plus word/segment timestamps, then mark as READY.
+
+        transcription_provider/transcription_model record what made it (the
+        model is None for providers that ignore it, such as whisper_asr).
+        """
 
         try:
             values: dict[str, Any] = {
@@ -214,6 +220,8 @@ class EntryService:
                 # Recorded here so an entry is never READY with missing metrics.
                 "duration_seconds": duration_from_segments(transcript_segments),
                 "word_count": count_words(transcript, transcript_words),
+                "transcription_provider": transcription_provider,
+                "transcription_model": transcription_model,
             }
 
             query = update(Entry).where(Entry.id == entry_id).values(**values)

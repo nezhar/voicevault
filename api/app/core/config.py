@@ -8,6 +8,8 @@ from typing import Any
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
+from app.core.model_options import ModelOption, parse_model_options, with_default
+
 
 class AuthMode(str, Enum):
     NONE = "none"
@@ -37,6 +39,15 @@ class Settings(BaseSettings):
     # Seconds to wait for a complete reply (replies are not streamed, so this
     # covers thinking too). Unset keeps the built-in 120 s.
     llm_timeout: float | None = Field(default=None, gt=0)
+    # Models users may pick per chat or summary besides LLM_MODEL (comma-separated
+    # ids, or a JSON array of ids or {"id", "label", "description"} objects; see
+    # app/core/model_options.py). Unset: LLM_MODEL only, no choice offered.
+    llm_models: str | None = None
+    # The ASR worker's default model (empty: the provider's own default) and the
+    # models users may pick per upload, same format. The worker reads the same two
+    # variables; the API only offers and checks the choice.
+    asr_model: str | None = None
+    asr_models: str | None = None
     # Long transcripts: a chat or summary over a transcript above the chunk
     # size is answered by map-reduce over overlapping sections instead of one
     # request. Sizes are estimated tokens (about 4 characters each).
@@ -61,6 +72,27 @@ class Settings(BaseSettings):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _model_lists_parse(self):
+        # Fails at startup rather than on the first request that offers a choice.
+        parse_model_options(self.llm_models, "LLM_MODELS")
+        parse_model_options(self.asr_models, "ASR_MODELS")
+        return self
+
+    @property
+    def llm_model_options(self) -> list[ModelOption]:
+        return with_default(
+            parse_model_options(self.llm_models, "LLM_MODELS"),
+            self.llm_model,
+        )
+
+    @property
+    def asr_model_options(self) -> list[ModelOption]:
+        return with_default(
+            parse_model_options(self.asr_models, "ASR_MODELS"),
+            self.asr_model,
+        )
+
     # Authentication
     access_token: str | None = None  # Global access token (token mode)
     auth_mode: AuthMode | None = None  # none | token | oidc; derived when unset
@@ -72,6 +104,9 @@ class Settings(BaseSettings):
         "llm_model",
         "llm_max_tokens",
         "llm_timeout",
+        "llm_models",
+        "asr_model",
+        "asr_models",
         mode="before",
     )
     @classmethod

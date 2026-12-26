@@ -5,7 +5,11 @@ from typing import Any
 from loguru import logger
 
 from app.core.config import settings
-from app.services.asr_providers import Transcription, create_provider
+from app.services.asr_providers import (
+    Transcription,
+    TranscriptionProvider,
+    create_provider,
+)
 from app.services.asr_providers.base import (
     has_speakers,
     label_speakers,
@@ -41,6 +45,25 @@ class ASRService:
         self._s3_service = None
         self._audio_conversion_service = None
         self._audio_chunking_service = None
+
+    def provider_for(self, model: str | None) -> TranscriptionProvider:
+        """The provider to transcribe an entry with, using its requested model.
+
+        The API only accepts models from ASR_MODELS; one this worker does not
+        allow (ASR_MODELS changed, or differs from the API's) falls back to the
+        default, and the entry records the model that actually ran.
+        """
+        # A server that picks its own model (whisper_asr) has nothing to switch.
+        if not model or model == self.provider.model or not self.provider.sends_model:
+            return self.provider
+        allowed = getattr(self.provider, "settings", settings).asr_model_ids
+        if model not in allowed:
+            logger.warning(
+                f"ASR model {model!r} is not in ASR_MODELS here; using "
+                f"{self.provider.model or 'the provider default'} instead",
+            )
+            return self.provider
+        return self.provider.with_model(model)
 
     @property
     def s3_service(self):
@@ -84,6 +107,7 @@ class ASRService:
         s3_key: str,
         entry_id: str,
         language: str | None = None,
+        provider: TranscriptionProvider | None = None,
     ) -> tuple[
         bool,
         str | None,
@@ -104,10 +128,11 @@ class ASRService:
             not return that granularity.
         """
 
+        provider = provider or self.provider
         # Fail before downloading or chunking when the provider can never
         # handle this entry (e.g. a model without language detection)
         try:
-            self.provider.validate_request(language)
+            provider.validate_request(language)
         except ValueError as e:
             error_msg = str(e)
             logger.error(f"Entry {entry_id}: {error_msg}")
@@ -185,6 +210,7 @@ class ASRService:
                     temp_file_path,
                     entry_id,
                     language,
+                    provider,
                 )
             else:
                 logger.info(
@@ -194,6 +220,7 @@ class ASRService:
                     temp_file_path,
                     entry_id,
                     language,
+                    provider,
                 )
 
         except Exception as e:
@@ -209,6 +236,7 @@ class ASRService:
         temp_file_path: str,
         entry_id: str,
         language: str | None = None,
+        provider: TranscriptionProvider | None = None,
     ) -> tuple[
         bool,
         str | None,
@@ -230,6 +258,7 @@ class ASRService:
                         temp_file_path,
                         entry_id,
                         language,
+                        provider,
                     )
                 logger.info(f"Entry {entry_id}: File size {file_size} bytes")
 
@@ -243,6 +272,7 @@ class ASRService:
                 temp_file_path,
                 entry_id,
                 language,
+                provider,
             )
 
             if transcript:
@@ -267,6 +297,7 @@ class ASRService:
         temp_file_path: str,
         entry_id: str,
         language: str | None = None,
+        provider: TranscriptionProvider | None = None,
     ) -> tuple[
         bool,
         str | None,
@@ -275,6 +306,7 @@ class ASRService:
         str | None,
     ]:
         """Transcribe a large file by splitting it into chunks"""
+        provider = provider or self.provider
         chunk_paths = []
         cleanup_chunks = True
         try:
@@ -309,6 +341,7 @@ class ASRService:
                     temp_file_path,
                     entry_id,
                     language,
+                    provider,
                 )
 
             logger.info(
@@ -347,7 +380,7 @@ class ASRService:
                         continue
 
                     logger.info(
-                        f"Entry {entry_id}: Sending chunk {i + 1}/{len(chunk_paths)} to {self.provider.name} (sequential processing)",
+                        f"Entry {entry_id}: Sending chunk {i + 1}/{len(chunk_paths)} to {provider.name} (sequential processing)",
                     )
 
                     # Run transcription in executor - SEQUENTIAL, not parallel
@@ -362,6 +395,7 @@ class ASRService:
                         chunk_path,
                         f"{entry_id}_chunk_{i + 1}",
                         language,
+                        provider,
                     )
 
                     if chunk_transcript:
@@ -504,9 +538,11 @@ class ASRService:
         file_path: str,
         entry_id: str | None = None,
         language: str | None = None,
+        provider: TranscriptionProvider | None = None,
     ) -> Transcription:
-        """Transcribe one file with the configured provider (blocking)."""
-        text, words, segments = self.provider.transcribe(file_path, language, entry_id)
+        """Transcribe one file with the provider (default: the configured one; blocking)."""
+        provider = provider or self.provider
+        text, words, segments = provider.transcribe(file_path, language, entry_id)
         if self.diarize:
             words, segments = label_speakers(words, segments)
         else:

@@ -51,6 +51,11 @@ class Entry(Base):
     speakers = Column(Text, nullable=True)
     additional_context = Column(Text, nullable=True)
     language = Column(String(16), nullable=True)
+    # Requested ASR model (NULL: ASR_MODEL), and what transcribed the stored
+    # transcript; see services/asr_service.py provider_for
+    asr_model = Column(String(255), nullable=True)
+    transcription_provider = Column(String(50), nullable=True)
+    transcription_model = Column(String(255), nullable=True)
     error_message = Column(Text, nullable=True)
     # Mirrors api/app/models/entry.py — the two containers share no package.
     file_size_bytes = Column(BigInteger, nullable=True)

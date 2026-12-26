@@ -460,6 +460,7 @@ class ChatStreamRouteTests(UploadTestCase):
             return "Ana did."
 
         with patch("app.api.routes.entries.ChatService") as service:
+            service.return_value.model = "llama-test"
             service.return_value.chat_with_entry = AsyncMock(side_effect=chat)
             events = self.events(self.chat("text/event-stream"))
 
@@ -473,9 +474,11 @@ class ChatStreamRouteTests(UploadTestCase):
         )
         self.assertEqual(events[-1]["message"], "Ana did.")
         self.assertIn("timestamp", events[-1])
+        self.assertEqual(events[-1]["model"], "llama-test")
 
     def test_event_stream_error_hides_provider_details(self):
         with patch("app.api.routes.entries.ChatService") as service:
+            service.return_value.model = "llama-test"
             service.return_value.chat_with_entry = AsyncMock(
                 side_effect=RuntimeError("sensitive-provider-details"),
             )
@@ -491,6 +494,7 @@ class ChatStreamRouteTests(UploadTestCase):
         for accept in (None, "application/json", "*/*"):
             with self.subTest(accept=accept):
                 with patch("app.api.routes.entries.ChatService") as service:
+                    service.return_value.model = "llama-test"
                     service.return_value.chat_with_entry = AsyncMock(
                         return_value="Ana did.",
                     )
@@ -517,6 +521,7 @@ class ChatStreamRouteTests(UploadTestCase):
             patch("app.api.routes.entries.ChatService") as service,
             patch("app.api.routes.entries._CHAT_KEEPALIVE_SECONDS", 0.01),
         ):
+            service.return_value.model = "llama-test"
             service.return_value.chat_with_entry = AsyncMock(side_effect=slow)
             response = self.chat("text/event-stream")
         self.assertIn(": keep-alive\n\n", response.text)

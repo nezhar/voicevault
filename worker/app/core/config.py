@@ -1,5 +1,7 @@
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
+
+from app.core.model_options import parse_model_options
 from enum import Enum
 
 
@@ -58,6 +60,10 @@ class Settings(BaseSettings):
     asr_provider: ASRProvider = ASRProvider.GROQ
     # Model name as the provider expects it; unset uses the provider's default
     asr_model: str | None = None
+    # Models an entry may ask for besides ASR_MODEL (comma-separated, or a JSON
+    # array of ids or {"id", "label", "description"} objects, as the API reads
+    # it). A request for a model not listed here falls back to ASR_MODEL.
+    asr_models: str | None = None
     # Largest file sent to the provider in one request, in bytes. Longer audio is
     # split into chunks below this size. Unset uses the provider's own limit
     # (25 MB for Groq, none for self-hosted servers); 0 disables the size check.
@@ -121,6 +127,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "asr_model",
+        "asr_models",
         "asr_max_file_size",
         "asr_max_duration",
         mode="before",
@@ -131,6 +138,21 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @model_validator(mode="after")
+    def _model_list_parses(self):
+        parse_model_options(self.asr_models, "ASR_MODELS")
+        return self
+
+    @property
+    def asr_model_ids(self) -> set[str]:
+        """Models an entry may ask for: ASR_MODELS plus ASR_MODEL."""
+        ids = {
+            option.id for option in parse_model_options(self.asr_models, "ASR_MODELS")
+        }
+        if self.asr_model:
+            ids.add(self.asr_model)
+        return ids
 
     class Config:
         env_file = ".env"

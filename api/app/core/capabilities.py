@@ -179,6 +179,7 @@ ROUTE_POLICY: dict[tuple[str, str], Rule] = {
     ("GET", "/api/auth/oidc/callback"): Marker.PUBLIC,
     ("GET", "/api/auth/me"): Marker.OPEN,
     ("GET", "/api/capabilities"): Marker.OPEN,
+    ("GET", "/api/models"): Marker.OPEN,
     ("POST", "/api/auth/pats"): Marker.INTERACTIVE,
     ("GET", "/api/auth/pats"): Marker.INTERACTIVE,
     ("PATCH", "/api/auth/pats/{token_id}"): Marker.INTERACTIVE,
@@ -283,6 +284,7 @@ TOOL_POLICY: dict[str, Capability | None] = {
     "list_projects": None,
     "get_project": None,
     "list_prompt_templates": C.TEMPLATES_USE,
+    "list_models": None,
 }
 
 # Token scopes from before capabilities existed. A converted token also gains

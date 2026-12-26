@@ -1,10 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ChatInterface } from './ChatInterface';
+import { resetModelsCache } from '../hooks/useModels';
+import { ModelsResponse } from '../types';
 
-const { getPromptTemplates, chatWithEntry } = vi.hoisted(() => ({
+const { getPromptTemplates, chatWithEntry, listModels } = vi.hoisted(() => ({
   getPromptTemplates: vi.fn(),
   chatWithEntry: vi.fn(),
+  listModels: vi.fn(),
 }));
 
 vi.mock('../services/api', () => ({
@@ -12,7 +15,31 @@ vi.mock('../services/api', () => ({
     getPromptTemplates,
     chatWithEntry,
   },
+  modelApi: { list: listModels },
 }));
+
+const oneModel: ModelsResponse = {
+  llm: { default: 'llama-small', options: [{ id: 'llama-small', label: 'llama-small' }] },
+  asr: { default: null, options: [] },
+};
+
+const twoModels: ModelsResponse = {
+  llm: {
+    default: 'llama-small',
+    options: [
+      { id: 'llama-small', label: 'Llama small', description: 'Fast answers' },
+      { id: 'llama-big', label: 'Llama big', description: 'Slower, more careful' },
+    ],
+  },
+  asr: { default: null, options: [] },
+};
+
+beforeEach(() => {
+  resetModelsCache();
+  localStorage.clear();
+  listModels.mockReset();
+  listModels.mockResolvedValue(oneModel);
+});
 
 const readyEntry = {
   id: 'entry-1',
@@ -143,5 +170,74 @@ describe('ChatInterface progress on long transcripts', () => {
 
     unmount();
     expect(signal!.aborted).toBe(true);
+  });
+});
+
+describe('ChatInterface model choice', () => {
+  beforeEach(() => {
+    getPromptTemplates.mockResolvedValue([]);
+    chatWithEntry.mockReset();
+    chatWithEntry.mockImplementation((_id, data) =>
+      Promise.resolve({
+        message: 'An answer',
+        timestamp: '2026-12-26T10:00:00Z',
+        model: data.model ?? 'llama-small',
+      }),
+    );
+  });
+
+  const ask = async (question: string) => {
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: question } });
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    await screen.findByText('An answer');
+  };
+
+  it('offers no choice for a single model, but names it under the answer', async () => {
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    await waitFor(() => expect(listModels).toHaveBeenCalled());
+    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
+
+    await ask('Who decided?');
+    expect(chatWithEntry.mock.calls[0][1].model).toBeUndefined();
+    expect(screen.getByTitle('Model that wrote this answer')).toHaveTextContent('llama-small');
+  });
+
+  it('sends the picked model, names it under the answer and keeps it for next time', async () => {
+    listModels.mockResolvedValue(twoModels);
+    const { unmount } = render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+
+    const select = await screen.findByRole('combobox', { name: 'Model' });
+    expect(select).toHaveValue('llama-small');
+    expect(screen.getByRole('option', { name: 'Llama small (default)' })).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'llama-big' } });
+
+    await ask('Who decided?');
+    expect(chatWithEntry.mock.calls[0][1].model).toBe('llama-big');
+    expect(screen.getByTitle('Model that wrote this answer')).toHaveTextContent('Llama big');
+
+    unmount();
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('llama-big');
+  });
+
+  it('falls back to the default when the remembered model is no longer offered', async () => {
+    localStorage.setItem('voicevault.model.llm', 'retired-model');
+    listModels.mockResolvedValue(twoModels);
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+
+    expect(await screen.findByRole('combobox', { name: 'Model' })).toHaveValue('llama-small');
+    await ask('Who decided?');
+    expect(chatWithEntry.mock.calls[0][1].model).toBe('llama-small');
+  });
+
+  it('chats with the server default when the model list cannot be loaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    listModels.mockRejectedValue(new Error('offline'));
+    render(<ChatInterface entry={readyEntry} onClose={vi.fn()} />);
+    await waitFor(() => expect(listModels).toHaveBeenCalled());
+
+    await ask('Who decided?');
+    expect(chatWithEntry.mock.calls[0][1].model).toBeUndefined();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
   });
 });

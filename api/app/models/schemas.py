@@ -23,6 +23,8 @@ from app.core.callbacks import (
     normalize_callback,
 )
 from app.core.capabilities import normalize_token_capabilities
+from app.core.config import settings
+from app.core.model_options import MAX_MODEL_ID_LENGTH, choose
 from app.services.transcript_lines import word_changes
 
 
@@ -78,6 +80,77 @@ class SubtitleFormat(str, Enum):
     SRT = "srt"
 
 
+ASR_MODEL_DESCRIPTION = (
+    "ASR model to transcribe with, one of GET /api/models asr.options; "
+    "omit for the server default"
+)
+LLM_MODEL_DESCRIPTION = (
+    "LLM model to answer with, one of GET /api/models llm.options; "
+    "omit for the server default"
+)
+
+
+def _blank_is_unset(value: Any) -> Any:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+def check_asr_model(value: str | None) -> str | None:
+    """A requested ASR model, refused unless ASR_MODELS offers it; None = default."""
+
+    value = _blank_is_unset(value)
+    if value is not None:
+        choose(value, settings.asr_model_options, settings.asr_model, "ASR")
+    return value
+
+
+def check_llm_model(value: str | None) -> str | None:
+    """A requested LLM model, refused unless LLM_MODELS offers it; None = default."""
+
+    value = _blank_is_unset(value)
+    if value is not None:
+        choose(value, settings.llm_model_options, settings.llm_model, "LLM")
+    return value
+
+
+class AsrModelField(BaseModel):
+    asr_model: str | None = Field(
+        default=None,
+        max_length=MAX_MODEL_ID_LENGTH,
+        description=ASR_MODEL_DESCRIPTION,
+    )
+
+    @field_validator("asr_model", mode="before")
+    @classmethod
+    def _blank_asr_model(cls, value: Any) -> Any:
+        return _blank_is_unset(value)
+
+    @field_validator("asr_model")
+    @classmethod
+    def _allowed_asr_model(cls, value: str | None) -> str | None:
+        return check_asr_model(value)
+
+
+class LlmModelField(BaseModel):
+    model: str | None = Field(
+        default=None,
+        max_length=MAX_MODEL_ID_LENGTH,
+        description=LLM_MODEL_DESCRIPTION,
+    )
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def _blank_model(cls, value: Any) -> Any:
+        return _blank_is_unset(value)
+
+    @field_validator("model")
+    @classmethod
+    def _allowed_model(cls, value: str | None) -> str | None:
+        return check_llm_model(value)
+
+
 class CallbackFields(BaseModel):
     """Optional callback once processing ends; see app/core/callbacks.py."""
 
@@ -99,7 +172,7 @@ class CallbackFields(BaseModel):
         return self
 
 
-class EntryCreate(CallbackFields):
+class EntryCreate(AsrModelField, CallbackFields):
     title: str
     source_url: HttpUrl | None = None
     language: str | None = Field(default=None, max_length=16)
@@ -186,6 +259,12 @@ class EntryResponse(BaseModel):
     speakers: str | None = None
     additional_context: str | None = None
     language: str | None = None
+    # Requested (NULL: the server default) and actual ASR model, and the LLM
+    # model of the stored summary.
+    asr_model: str | None = None
+    transcription_provider: str | None = None
+    transcription_model: str | None = None
+    summary_model: str | None = None
     error_message: str | None = None
     created_at: UTCDatetime
     updated_at: UTCDatetime
@@ -298,18 +377,29 @@ class EntryArchiveUpdate(BaseModel):
     archived: bool
 
 
-class EntryMetadataUpdate(BaseModel):
+class EntryMetadataUpdate(AsrModelField):
     title: str | None = Field(default=None, min_length=1, max_length=255)
     speakers: str | None = Field(default=None, max_length=2000)
     additional_context: str | None = Field(default=None, max_length=5000)
     language: str | None = Field(default=None, max_length=16)
     language_set: bool = False
+    # asr_model only applies here: the new transcription uses it (omitted: the
+    # server default) and it becomes the entry's asr_model.
     regenerate_transcript: bool = False
 
     @field_validator("language", mode="before")
     @classmethod
     def _norm_language(cls, value: Any) -> Any:
         return _normalize_language(value)
+
+    @model_validator(mode="after")
+    def _asr_model_needs_regenerate(self):
+        if self.asr_model is not None and not self.regenerate_transcript:
+            raise ValueError(
+                "asr_model only applies with regenerate_transcript: the existing "
+                "transcript was not made with it",
+            )
+        return self
 
 
 class EntryList(BaseModel):
@@ -328,7 +418,7 @@ class ChatMessage(BaseModel):
     timestamp: UTCDatetime | None = None
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(LlmModelField):
     message: str
     conversation_history: list[ChatMessage] | None = None
 
@@ -336,11 +426,35 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     message: str
     timestamp: UTCDatetime
+    # The LLM model that wrote the answer
+    model: str | None = None
+
+
+class SummaryRequest(LlmModelField):
+    pass
 
 
 class SummaryResponse(BaseModel):
     summary: str
     timestamp: UTCDatetime
+    model: str | None = None
+
+
+class ModelOptionResponse(BaseModel):
+    id: str
+    label: str
+    description: str | None = None
+
+
+class ModelChoice(BaseModel):
+    # None for ASR when ASR_MODEL is unset: the provider's own default
+    default: str | None = None
+    options: list[ModelOptionResponse]
+
+
+class ModelsResponse(BaseModel):
+    llm: ModelChoice
+    asr: ModelChoice
 
 
 class PromptTemplateCreate(BaseModel):
@@ -694,7 +808,7 @@ class AdminUserListResponse(BaseModel):
     users: list[AdminUserStatsResponse]
 
 
-class UploadSessionCreate(CallbackFields):
+class UploadSessionCreate(AsrModelField, CallbackFields):
     """An upload link; every field is optional and checked again on upload."""
 
     title: str | None = Field(default=None, max_length=255)
@@ -723,6 +837,7 @@ class UploadSessionResponse(BaseModel):
     title: str | None = None
     filename: str | None = None
     language: str | None = None
+    asr_model: str | None = None
     project_id: UUID | None = None
     expected_size_bytes: int | None = None
     max_bytes: int

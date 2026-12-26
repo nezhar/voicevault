@@ -54,8 +54,8 @@ See [authentication.md](authentication.md) for details.
 Multipart form upload. Accepts audio and video files.
 
 **Request:** `multipart/form-data` with `title` (string, required) and `file` fields.
-Optional: `language`, `project_id`, and `callback_url` / `callback_secret` (see
-[processing callbacks](#processing-callbacks)).
+Optional: `language`, `asr_model` (see [models](#models)), `project_id`, and
+`callback_url` / `callback_secret` (see [processing callbacks](#processing-callbacks)).
 
 **Response:** Entry object with `id` and `status: NEW`.
 
@@ -72,8 +72,8 @@ the link's own token. Links require `PUBLIC_BASE_URL` (503 otherwise).
 
 `POST /api/entries/upload-sessions` creates a link. All fields are optional and
 checked before any bytes are sent: `title`, `filename` (supported extension),
-`size_bytes` (≤ `MAX_UPLOAD_SIZE`), `sha256` (hex), `language`, `project_id`
-(editor role required), `callback_url` and `callback_secret` (passed on to the
+`size_bytes` (≤ `MAX_UPLOAD_SIZE`), `sha256` (hex), `language`, `asr_model`
+(see [models](#models)), `project_id` (editor role required), `callback_url` and `callback_secret` (passed on to the
 entry, see [processing callbacks](#processing-callbacks)). At most 20 unused
 links per user (429).
 
@@ -123,8 +123,8 @@ Submit a URL for download and transcription (YouTube, Vimeo, SoundCloud, direct 
 { "title": "My Recording", "source_url": "https://example.com/audio.mp3" }
 ```
 
-Optional: `language`, `project_id`, and `callback_url` / `callback_secret` (see
-[processing callbacks](#processing-callbacks)).
+Optional: `language`, `asr_model` (see [models](#models)), `project_id`, and
+`callback_url` / `callback_secret` (see [processing callbacks](#processing-callbacks)).
 
 **Response:** Entry object with `status: NEW`.
 
@@ -251,6 +251,12 @@ Returns all entries, newest first.
 Returns a single entry including transcript and summary if available.
 
 **Response fields:** `id`, `title`, `source_type`, `source_url`, `filename`, `status`, `archived`, `transcript`, `transcript_edited`, `summary`, `error_message`, `created_at`, `updated_at`.
+
+Models (see [models](#models)): `asr_model` is the ASR model asked for (`null`: the
+server default), `transcription_provider` and `transcription_model` what made the
+current transcript (`null` for transcripts from before they were recorded, imported
+ones, and `transcription_model` for `whisper_asr`), `summary_model` the LLM model of
+the stored summary.
 
 `transcript`, `transcript_words` and `transcript_segments` always hold the final
 version, with every [manual edit](#edit-the-transcript) applied;
@@ -420,11 +426,14 @@ Send a message and receive an AI response in the context of the entry's transcri
 ```
 
 `conversation_history` is optional. Each item requires `role` (`"user"` or `"assistant"`) and `content`.
+`model` (optional) answers with another of the offered LLM models (see [models](#models)).
 
 **Response:**
 ```json
-{ "message": "...", "timestamp": "2024-01-01T00:00:00Z" }
+{ "message": "...", "timestamp": "2024-01-01T00:00:00Z", "model": "llama-3.3-70b-versatile" }
 ```
+
+`model` is the model that wrote the answer.
 
 A transcript longer than `CHAT_CHUNK_SIZE` is read section by section before the
 answer is written (see [long transcripts](configuration.md#long-transcripts)), which
@@ -436,7 +445,7 @@ JSON object:
 data: {"type": "progress", "stage": "map", "done": 0, "total": 12}
 data: {"type": "progress", "stage": "map", "done": 5, "total": 12}
 data: {"type": "progress", "stage": "reduce"}
-data: {"type": "answer", "message": "...", "timestamp": "2024-01-01T00:00:00"}
+data: {"type": "answer", "message": "...", "timestamp": "2024-01-01T00:00:00", "model": "llama-3.3-70b-versatile"}
 ```
 
 `map` events count the sections read and only appear for a long transcript;
@@ -454,10 +463,48 @@ connection stops the remaining LLM requests. The web UI uses the stream to show
 
 Generate an AI summary of the entry transcript. The entry must have `status: READY`. The generated summary is also saved back to the entry, replacing any earlier one, so calling it again after editing speakers, context or the summary prompt brings the summary up to date. A transcript longer than `SUMMARY_CHUNK_SIZE` is summarised from notes on each of its sections. With `SUMMARY_ON_READY=true` new entries get a summary automatically once they are ready (see [long transcripts](configuration.md#long-transcripts)).
 
+**Request (optional):** `{ "model": "llama-3.1-8b-instant" }` writes it with another of the
+offered LLM models (see [models](#models)); without a body the default is used.
+
 **Response:**
 ```json
-{ "summary": "...", "timestamp": "2024-01-01T00:00:00Z" }
+{ "summary": "...", "timestamp": "2024-01-01T00:00:00Z", "model": "llama-3.1-8b-instant" }
 ```
+
+The entry stores the model with the summary (`summary_model`).
+
+---
+
+### Models
+`GET /api/models`
+
+The LLM and ASR models a request may name, set by the administrator with `LLM_MODELS`
+and `ASR_MODELS` (see [choosing models](configuration.md#choosing-models)). Any
+signed-in caller, PATs included.
+
+```json
+{
+  "llm": {
+    "default": "llama-3.3-70b-versatile",
+    "options": [
+      {"id": "llama-3.3-70b-versatile", "label": "llama-3.3-70b-versatile", "description": null},
+      {"id": "llama-3.1-8b-instant", "label": "Fast", "description": "Quick answers"}
+    ]
+  },
+  "asr": {"default": null, "options": []}
+}
+```
+
+`default` is used when a request names no model; the ASR default is `null` when the
+worker uses its provider's own default. One option or none means there is nothing to
+choose. A model outside `options` is refused with 422:
+
+- `model` in `POST /chat` and `POST /summary`
+- `asr_model` in uploads, upload links and `POST /url`, and in
+  `PUT /api/entries/{id}/metadata` together with `regenerate_transcript: true`
+  (the new transcription uses it, `null` or omitted for the default; without
+  `regenerate_transcript` it is refused, as the existing transcript was not made
+  with it)
 
 ---
 

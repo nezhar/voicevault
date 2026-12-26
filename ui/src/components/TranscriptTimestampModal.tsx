@@ -10,6 +10,7 @@ import {
   isTranscriptEditable,
 } from '../types';
 import { errorFrom } from '../utils/errors';
+import { transcribedWith } from '../utils/models';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 import { useConfirm } from '../hooks/useConfirm';
 import { Button } from './ui/Button';
@@ -499,6 +500,7 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
     }
     return null;
   })();
+  const transcription = transcribedWith(entry);
 
   return (
     <Modal
@@ -521,6 +523,11 @@ export const TranscriptTimestampModal: React.FC<TranscriptTimestampModalProps> =
         <span className="block truncate" title={entry.title}>
           {entry.title}
           {transcriptStats && <span className="ml-2 text-gray-400">• {transcriptStats}</span>}
+          {transcription && (
+            <span className="ml-2 text-gray-400" title="ASR provider and model of this transcript">
+              • {transcription}
+            </span>
+          )}
         </span>
       }
       size="3xl"

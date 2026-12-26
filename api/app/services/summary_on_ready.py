@@ -90,7 +90,8 @@ async def summarize_next() -> bool:
 
     # No database session is held open while the LLM works.
     try:
-        summary = await ChatService().generate_summary(entry, prompt_body=prompt_body)
+        chat_service = ChatService()
+        summary = await chat_service.generate_summary(entry, prompt_body=prompt_body)
     except Exception as e:
         logger.warning(f"Automatic summary for entry {entry.id} failed: {e}")
         return True
@@ -100,7 +101,7 @@ async def summarize_next() -> bool:
         stored = db.execute(
             update(Entry)
             .where(Entry.id == entry.id, Entry.transcript == entry.transcript)
-            .values(summary=summary),
+            .values(summary=summary, summary_model=chat_service.model),
         ).rowcount
         db.commit()
     finally:

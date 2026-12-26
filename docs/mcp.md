@@ -140,6 +140,7 @@ Listing a tool does not grant it: the project of each entry is still checked.
 | `list_projects` | `GET /projects/` | none |
 | `get_project` | `GET /projects/{id}` | none (project membership) |
 | `list_prompt_templates` | `GET /prompt-templates/` | `templates.use` |
+| `list_models` | `GET /models` | none |
 | `read_transcript_lines` | `GET /entries/{id}/transcript/lines`, paged and filtered | `entries.view` |
 | `edit_transcript_lines` | `PUT /entries/{id}/transcript/lines/{index}` per edit | `entries.edit` |
 | `replace_in_transcript` | `GET .../transcript/lines`, then `PUT` per changed line | `entries.edit` |
@@ -152,6 +153,10 @@ user's entry even with `entries.edit`; only the entry owner can permanently
 delete it. Summary
 generation saves/replaces a summary and requires editor access. Chat needs only
 viewer access. Both invoke the configured LLM and can incur provider charges.
+`list_models` names the models a client may pick: `model` for `chat_with_entry`
+(in `data`) and `generate_entry_summary`, `asr_model` for `upload_file`,
+`create_entry_from_url` and `update_entry_metadata` with `regenerate_transcript`
+(see [choosing models](configuration.md#choosing-models)).
 
 Tools have JSON input/output schemas, structured results, and side-effect
 annotations. `create_entry_from_transcript`, `update_entry_metadata`, and

@@ -50,9 +50,13 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN original_transcript TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_words TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_segments TEXT",
+                "ALTER TABLE entries ADD COLUMN asr_model VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN transcription_provider VARCHAR(50)",
+                "ALTER TABLE entries ADD COLUMN transcription_model VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN summary_model VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 10)
+        self.assertEqual(connection.execute.call_count, 14)
 
     @patch("app.db.database.text", side_effect=lambda statement: statement)
     @patch("app.db.database.inspect")
@@ -96,9 +100,13 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN original_transcript TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_words TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_segments TEXT",
+                "ALTER TABLE entries ADD COLUMN asr_model VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN transcription_provider VARCHAR(50)",
+                "ALTER TABLE entries ADD COLUMN transcription_model VARCHAR(255)",
+                "ALTER TABLE entries ADD COLUMN summary_model VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 11)
+        self.assertEqual(connection.execute.call_count, 15)
 
     @patch("app.db.database.inspect")
     def test_skips_when_all_columns_exist(self, inspect_mock):
@@ -122,6 +130,10 @@ class EntrySchemaRepairTests(TestCase):
             {"name": "original_transcript"},
             {"name": "original_transcript_words"},
             {"name": "original_transcript_segments"},
+            {"name": "asr_model"},
+            {"name": "transcription_provider"},
+            {"name": "transcription_model"},
+            {"name": "summary_model"},
         ]
         inspect_mock.return_value = inspector
 
@@ -221,6 +233,10 @@ class EntrySchemaRepairTests(TestCase):
                 "original_transcript",
                 "original_transcript_words",
                 "original_transcript_segments",
+                "asr_model",
+                "transcription_provider",
+                "transcription_model",
+                "summary_model",
             )
         ]
         inspector = MagicMock()
@@ -244,5 +260,6 @@ class EntrySchemaRepairTests(TestCase):
             [
                 "ALTER TABLE upload_sessions ADD COLUMN callback_url VARCHAR(2048)",
                 "ALTER TABLE upload_sessions ADD COLUMN callback_secret VARCHAR(255)",
+                "ALTER TABLE upload_sessions ADD COLUMN asr_model VARCHAR(255)",
             ],
         )

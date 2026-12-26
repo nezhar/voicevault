@@ -57,6 +57,7 @@ class UploadSessionService:
         expected_sha256: str | None,
         callback_url: str | None = None,
         callback_secret: str | None = None,
+        asr_model: str | None = None,
     ) -> tuple[UploadSession, str]:
         """Create a link and return it with its raw token (never stored)."""
 
@@ -97,6 +98,7 @@ class UploadSessionService:
             title=title,
             filename=filename,
             language=language,
+            asr_model=asr_model,
             project_id=project_id,
             expected_size_bytes=expected_size_bytes,
             expected_sha256=expected_sha256.lower() if expected_sha256 else None,
