@@ -5,8 +5,9 @@ server {
     # Docker internal DNS resolver (with fallback for non-Docker environments)
     resolver ${NGINX_RESOLVER} valid=30s ipv6=off;
 
-    # Allow large file uploads (match backend max_upload_size: 2GB)
-    client_max_body_size 2G;
+    # Large file uploads: MAX_UPLOAD_SIZE plus room for the multipart form
+    # (docker-entrypoint.sh, default 2 GB + 1 MiB)
+    client_max_body_size ${NGINX_MAX_BODY_SIZE};
 
     root /usr/share/nginx/html;
     index index.html;
