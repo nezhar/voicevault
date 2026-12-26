@@ -74,6 +74,10 @@ npm run build
 
 # Preview production build
 npm preview
+
+# Component tests (vitest + jsdom) and type check, as in .github/workflows/ui-tests.yml
+npm test
+npx tsc --noEmit -p tsconfig.json
 ```
 
 ### Backend Development (FastAPI)
