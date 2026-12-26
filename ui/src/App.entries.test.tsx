@@ -171,6 +171,47 @@ describe('deleting and archiving entries from their cards', () => {
     expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
   });
 
+  it('does not show an entry twice when Undo put it back before the next page', async () => {
+    const all = Array.from({ length: 25 }, (_, index) =>
+      makeEntry(
+        `p${index}`,
+        `Entry ${index}`,
+        new Date(Date.UTC(2026, 3, 30 - index, 10)).toISOString(),
+      ),
+    );
+    const archivedIds = new Set<string>();
+    getEntries.mockImplementation(
+      async (page: number, perPage: number, _search?: string, archived = false) => {
+        const list = all.filter((entry) => archivedIds.has(entry.id) === archived);
+        return { entries: list.slice((page - 1) * perPage, page * perPage), total: list.length };
+      },
+    );
+    setArchived.mockImplementation(async (id: string, archived: boolean) => {
+      if (archived) archivedIds.add(id);
+      else archivedIds.delete(id);
+      return { ...all.find((entry) => entry.id === id)!, archived };
+    });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Entry 0' });
+
+    fireEvent.click(cardActions('Entry 0').getByRole('button', { name: 'Archive entry' }));
+    await waitFor(() => expect(card('Entry 0')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('heading', { name: 'Entry 12' });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByRole('heading', { name: 'Entry 0' });
+    expect(screen.getByText(/Showing 13 of 25/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await screen.findByRole('heading', { name: 'Entry 23' });
+    expect(screen.getAllByRole('heading', { name: 'Entry 12' })).toHaveLength(1);
+    expect(screen.getByText(/Showing 24 of 25/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+    await screen.findByRole('heading', { name: 'Entry 24' });
+    expect(screen.getByText(/Showing 25 of 25/)).toBeInTheDocument();
+  });
+
   it('sends a pending deletion when the page goes away', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Weekly sync' });

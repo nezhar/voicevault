@@ -218,7 +218,12 @@ function AppShell() {
         response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
         const visible = response.entries.filter((entry) => !pending.has(entry.id));
         if (append) {
-          setEntries((prev) => [...prev, ...visible]);
+          // Pages are counted on the server: an entry put back here meanwhile (an
+          // undo) pushed the next page's first entry onto the one already shown.
+          setEntries((prev) => {
+            const shown = new Set(prev.map((entry) => entry.id));
+            return [...prev, ...visible.filter((entry) => !shown.has(entry.id))];
+          });
         } else {
           setEntries(visible);
         }
