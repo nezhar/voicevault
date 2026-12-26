@@ -12,7 +12,7 @@ import { useToast } from './hooks/useToast';
 import { entryApi, projectApi } from './services/api';
 import { useAuth } from './context/AuthContext';
 import { can, canAnywhere } from './utils/capabilities';
-import { useRoute } from './hooks/useRoute';
+import { Route, useRoute } from './hooks/useRoute';
 import {
   Entry,
   Project,
@@ -105,6 +105,10 @@ const insertInOrder = (entries: Entry[], entry: Entry) => {
   return index === -1 ? [...rest, entry] : [...rest.slice(0, index), entry, ...rest.slice(index)];
 };
 
+// Identifies one list of entries: the view, the archive filter and the search.
+const listKeyOf = (view: Route, archived: boolean, search: string) =>
+  `${JSON.stringify(view)}|${archived ? 'archived' : 'active'}|${search}`;
+
 const quoted = (entry: Entry) => <span className="font-medium">“{entry.title}”</span>;
 
 function App() {
@@ -157,15 +161,22 @@ function AppShell() {
   // Deleted entries wait out the undo window here before the API call is made, and
   // stay hidden from the list (and its auto-refresh) until that call has settled.
   // deletedFrom is the list it was deleted from, so a failed call restores it there;
+  // lists are the lists known to hold it (the server still counts it in their totals);
   // request is the call once it was sent, so it is never sent twice.
   const pendingDeletes = useRef(
     new Map<
       string,
-      { entry: Entry; toastId: string; deletedFrom: string; request?: Promise<void> }
+      {
+        entry: Entry;
+        toastId: string;
+        deletedFrom: string;
+        lists: Set<string>;
+        request?: Promise<void>;
+      }
     >(),
   );
   // Undo runs from a toast, after the user may have switched lists: it reads these.
-  const listKey = `${JSON.stringify(view)}|${entryFilter}|${searchQuery}`;
+  const listKey = listKeyOf(view, isArchivedView, searchQuery);
   const listKeyRef = useRef(listKey);
   listKeyRef.current = listKey;
   const isArchivedViewRef = useRef(isArchivedView);
@@ -202,14 +213,19 @@ function AppShell() {
           view.kind === 'mine',
         );
 
-        const visible = response.entries.filter((entry) => !pendingDeletes.current.has(entry.id));
+        const key = listKeyOf(view, isArchivedView, searchQuery);
+        const pending = pendingDeletes.current;
+        response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
+        const visible = response.entries.filter((entry) => !pending.has(entry.id));
         if (append) {
           setEntries((prev) => [...prev, ...visible]);
         } else {
           setEntries(visible);
         }
 
-        setTotal(Math.max(response.total - (response.entries.length - visible.length), 0));
+        // Pending deletions on pages loaded before (or not yet) still count on the server.
+        const hidden = [...pending.values()].filter(({ lists }) => lists.has(key)).length;
+        setTotal(Math.max(response.total - hidden, 0));
       } catch (error) {
         console.error('Failed to fetch entries:', error);
       } finally {
@@ -405,7 +421,12 @@ function AppShell() {
         if (reason !== 'action') void commitDelete(entry.id);
       },
     });
-    pendingDeletes.current.set(entry.id, { entry, toastId, deletedFrom });
+    pendingDeletes.current.set(entry.id, {
+      entry,
+      toastId,
+      deletedFrom,
+      lists: new Set([deletedFrom]),
+    });
   };
 
   // A closing tab cannot wait for the undo window: send what is pending right away.

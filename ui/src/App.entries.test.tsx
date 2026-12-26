@@ -146,6 +146,31 @@ describe('deleting and archiving entries from their cards', () => {
     expect(deleteEntry).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a pending deletion out of the total when the next page loads', async () => {
+    // 13 entries: page 1 holds the first 12, the one deleted among them.
+    const all = Array.from({ length: 13 }, (_, index) =>
+      makeEntry(
+        `p${index}`,
+        `Entry ${index}`,
+        `2026-04-${String(20 - index).padStart(2, '0')}T10:00:00Z`,
+      ),
+    );
+    getEntries.mockImplementation(async (page: number) => ({
+      entries: all.slice((page - 1) * 12, page * 12),
+      total: 13,
+    }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Entry 0' });
+
+    fireEvent.click(cardActions('Entry 0').getByRole('button', { name: 'Delete entry' }));
+    expect(screen.getByText(/Showing 11 of 12/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load More' }));
+
+    await screen.findByRole('heading', { name: 'Entry 12' });
+    expect(screen.getByText(/Showing 12 of 12/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load More' })).not.toBeInTheDocument();
+  });
+
   it('sends a pending deletion when the page goes away', async () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Weekly sync' });
