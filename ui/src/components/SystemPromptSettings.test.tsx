@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -177,7 +177,6 @@ describe('SystemPromptSettings', () => {
 
   it('calls onReset when Reset is confirmed', async () => {
     const onReset = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(
       <SystemPromptSettings
@@ -189,8 +188,9 @@ describe('SystemPromptSettings', () => {
       />,
     );
 
-    const resetButtons = screen.getAllByRole('button', { name: /reset/i });
-    fireEvent.click(resetButtons[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset to default' })[0]);
+    const dialog = await screen.findByRole('dialog', { name: 'Reset to the default prompt?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset' }));
 
     await waitFor(() => {
       expect(onReset).toHaveBeenCalledWith('chat');
@@ -199,7 +199,6 @@ describe('SystemPromptSettings', () => {
 
   it('keeps the edits and shows an error when a reset fails', async () => {
     const onReset = vi.fn().mockRejectedValue(new Error('network down'));
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
 
     render(
       <SystemPromptSettings
@@ -212,7 +211,10 @@ describe('SystemPromptSettings', () => {
     );
 
     fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'my edit' } });
-    fireEvent.click(screen.getAllByRole('button', { name: /reset/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset to default' })[0]);
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Reset' }),
+    );
 
     expect(await screen.findByText('Failed to reset. Please try again.')).toBeInTheDocument();
     expect(screen.getAllByRole('textbox')[0]).toHaveValue('my edit');
@@ -250,9 +252,8 @@ describe('SystemPromptSettings', () => {
     expect(textareas[1]).toHaveValue('Saved summary');
   });
 
-  it('does not call onReset when Reset is cancelled', () => {
+  it('does not call onReset when Reset is cancelled', async () => {
     const onReset = vi.fn();
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
 
     render(
       <SystemPromptSettings
@@ -264,9 +265,12 @@ describe('SystemPromptSettings', () => {
       />,
     );
 
-    const resetButtons = screen.getAllByRole('button', { name: /reset/i });
-    fireEvent.click(resetButtons[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Reset to default' })[0]);
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }),
+    );
 
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(onReset).not.toHaveBeenCalled();
   });
 

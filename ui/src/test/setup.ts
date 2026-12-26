@@ -7,6 +7,14 @@ Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   writable: true,
 });
 
+// Every dialog is a headlessui Dialog, which watches its panel's size; jsdom has no
+// ResizeObserver.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
 afterEach(() => {
   cleanup();
 });

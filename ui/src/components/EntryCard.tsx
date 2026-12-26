@@ -88,7 +88,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
   onEditTranscript,
   onMoveEntry,
 }) => {
-  const [isDeleting, setIsDeleting] = useState(false);
   const [isUpdatingArchive, setIsUpdatingArchive] = useState(false);
   const statusInfo = getStatusInfo(entry.status);
   const StatusIcon = statusInfo.icon;
@@ -105,42 +104,17 @@ export const EntryCard: React.FC<EntryCardProps> = ({
   const project = entry.project_id ? projects.find((p) => p.id === entry.project_id) : undefined;
   const isEntryOwner = !!currentUserId && entry.owner?.id === currentUserId;
 
-  const handleDelete = async (e: React.MouseEvent) => {
+  // Neither asks first: both show a toast with Undo, and report their own errors.
+  const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
-
-    if (
-      !confirm(`Are you sure you want to delete "${entry.title}"? This action cannot be undone.`)
-    ) {
-      return;
-    }
-
-    setIsDeleting(true);
-    try {
-      await onDelete(entry);
-    } catch (error) {
-      console.error('Failed to delete entry:', error);
-      alert('Failed to delete entry. Please try again.');
-    } finally {
-      setIsDeleting(false);
-    }
+    onDelete(entry);
   };
 
   const handleArchiveToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
-
-    const message = entry.archived
-      ? `Unarchive "${entry.title}"?`
-      : `Archive "${entry.title}"? You can unarchive it later.`;
-    if (!confirm(message)) {
-      return;
-    }
-
     setIsUpdatingArchive(true);
     try {
       await onToggleArchive(entry, !entry.archived);
-    } catch (error) {
-      console.error('Failed to update archive state:', error);
-      alert('Failed to update archive state. Please try again.');
     } finally {
       setIsUpdatingArchive(false);
     }
@@ -325,7 +299,6 @@ export const EntryCard: React.FC<EntryCardProps> = ({
 
             <button
               onClick={handleDelete}
-              disabled={isDeleting}
               className={`${railButton} text-gray-400 hover:text-red-600 disabled:opacity-50`}
               title="Delete entry"
               aria-label="Delete entry"

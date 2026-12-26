@@ -202,6 +202,18 @@ export const entryApi = {
     await api.delete(`/entries/${id}`);
   },
 
+  // A deletion still waiting for its undo window when the page goes away. A keepalive
+  // fetch outlives the page, which an axios request does not.
+  deleteEntryOnUnload: (id: string): void => {
+    const token = localStorage.getItem('auth_token');
+    void fetch(`/api/entries/${id}`, {
+      method: 'DELETE',
+      credentials: 'include',
+      keepalive: true,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    }).catch(() => undefined);
+  },
+
   // Archive or unarchive entry
   setArchived: async (id: string, archived: boolean): Promise<Entry> => {
     const response = await api.put(`/entries/${id}/archive`, { archived });

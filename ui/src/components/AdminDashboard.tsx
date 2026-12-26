@@ -10,6 +10,7 @@ import {
   CapabilityInfo,
 } from '../types';
 import { useCan } from '../hooks/useCan';
+import { useConfirm } from '../hooks/useConfirm';
 import { AdminGroups } from './AdminGroups';
 import { AdminPermissions, PermissionSubject } from './AdminPermissions';
 import { SegmentedControl } from './SegmentedControl';
@@ -45,6 +46,7 @@ const StatCard: React.FC<StatCardProps> = ({ icon, label, value, hint }) => (
 const AdminOverview: React.FC<{
   onShowPermissions?: (user: AdminUserStats) => void;
 }> = ({ onShowPermissions }) => {
+  const { confirm, confirmDialog } = useConfirm();
   const [stats, setStats] = useState<AdminSystemStats | null>(null);
   const [userList, setUserList] = useState<AdminUserList | null>(null);
   const [sort, setSort] = useState<AdminUserSort>('storage_bytes');
@@ -109,7 +111,21 @@ const AdminOverview: React.FC<{
 
   const handleToggleActive = async (user: AdminUserList['users'][number]) => {
     const next = user.is_active === false;
-    if (!window.confirm(`${next ? 'Activate' : 'Deactivate'} ${user.email}?`)) return;
+    const confirmed = await confirm(
+      next
+        ? {
+            title: 'Activate this account?',
+            description: `${user.email} can sign in again.`,
+            confirmLabel: 'Activate',
+            destructive: false,
+          }
+        : {
+            title: 'Deactivate this account?',
+            description: `${user.email} is signed out, and their access tokens are revoked.`,
+            confirmLabel: 'Deactivate',
+          },
+    );
+    if (!confirmed) return;
     try {
       await adminApi.setUserActive(user.id, next);
       setUserList((current) =>
@@ -266,6 +282,7 @@ const AdminOverview: React.FC<{
         onToggleActive={handleToggleActive}
         onShowPermissions={onShowPermissions}
       />
+      {confirmDialog}
     </div>
   );
 };

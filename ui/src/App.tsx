@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useEffect, useCallback } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
+import axios from 'axios';
 import { Mic, Brain, Zap, LogOut, Plus, Settings, Menu } from 'lucide-react';
 
 import { EntryList } from './components/EntryList';
@@ -6,10 +7,12 @@ import { Login } from './components/Login';
 import { SearchBar } from './components/SearchBar';
 import { Sidebar } from './components/Sidebar';
 import { ProjectAccessRequest } from './components/ProjectAccessRequest';
+import { ToastProvider } from './components/ui/Toast';
+import { useToast } from './hooks/useToast';
 import { entryApi, projectApi } from './services/api';
 import { useAuth } from './context/AuthContext';
 import { can, canAnywhere } from './utils/capabilities';
-import { useRoute } from './hooks/useRoute';
+import { Route, useRoute } from './hooks/useRoute';
 import {
   Entry,
   Project,
@@ -89,7 +92,41 @@ const PageLoadingFallback = () => (
 
 type EntryFilter = 'active' | 'archived';
 
+// How long a deleted entry can be brought back before the API call is made.
+const UNDO_DELETE_MS = 6000;
+
+// The API's order: newest first, ties by id.
+const listsBefore = (left: Entry, right: Entry) =>
+  left.created_at === right.created_at ? left.id > right.id : left.created_at > right.created_at;
+
+const insertInOrder = (entries: Entry[], entry: Entry) => {
+  const rest = entries.filter((current) => current.id !== entry.id);
+  const index = rest.findIndex((current) => listsBefore(entry, current));
+  return index === -1 ? [...rest, entry] : [...rest.slice(0, index), entry, ...rest.slice(index)];
+};
+
+// Identifies one list of entries: the view, the archive filter and the search.
+const listKeyOf = (view: Route, archived: boolean, search: string) =>
+  `${JSON.stringify(view)}|${archived ? 'archived' : 'active'}|${search}`;
+
+// Runs task after every task queued before it on the same turn, failed ones too.
+const inTurn = <T,>(turn: { current: Promise<unknown> }, task: () => Promise<T>): Promise<T> => {
+  const run = turn.current.then(task, task);
+  turn.current = run.catch(() => undefined);
+  return run;
+};
+
+const quoted = (entry: Entry) => <span className="font-medium">“{entry.title}”</span>;
+
 function App() {
+  return (
+    <ToastProvider>
+      <AppShell />
+    </ToastProvider>
+  );
+}
+
+function AppShell() {
   const { isAuthenticated, isLoading: authLoading, user, mode, mcpEnabled, logout } = useAuth();
   // Mirrors the API: the template configurator and its inactive drafts need
   // templates.manage, so everything below that touches them keys off this flag.
@@ -127,6 +164,38 @@ function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCreateProjectOpen, setIsCreateProjectOpen] = useState(false);
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
+  const toast = useToast();
+  // Deleted entries wait out the undo window here before the API call is made, and
+  // stay hidden from the list (and its auto-refresh) until that call has settled.
+  // deletedFrom is the list it was deleted from, so a failed call restores it there;
+  // lists are the lists known to hold it (the server still counts it in their totals);
+  // request is the call once it was sent, so it is never sent twice.
+  const pendingDeletes = useRef(
+    new Map<
+      string,
+      {
+        entry: Entry;
+        toastId: string;
+        deletedFrom: string;
+        lists: Set<string>;
+        request?: Promise<void>;
+      }
+    >(),
+  );
+  // List reads and deletions take turns. A read never overlaps a deletion, so the
+  // pending deletions it subtracts from the server's total are exactly the ones the
+  // server still counts (those not sent yet).
+  const listTurn = useRef<Promise<unknown>>(Promise.resolve());
+  // Undo runs from a toast, after the user may have switched lists: it reads these.
+  const listKey = listKeyOf(view, isArchivedView, searchQuery);
+  const listKeyRef = useRef(listKey);
+  listKeyRef.current = listKey;
+  const isArchivedViewRef = useRef(isArchivedView);
+  isArchivedViewRef.current = isArchivedView;
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
 
   const sortPromptTemplates = useCallback(
     (templatesToSort: PromptTemplate[]) =>
@@ -146,22 +215,38 @@ function App() {
       }
 
       try {
-        const response = await entryApi.getEntries(
-          currentPage,
-          12,
-          searchQuery || undefined,
-          isArchivedView,
-          view.kind === 'project' ? view.projectId : undefined,
-          view.kind === 'mine',
-        );
+        const { visible, total: listTotal } = await inTurn(listTurn, async () => {
+          const response = await entryApi.getEntries(
+            currentPage,
+            12,
+            searchQuery || undefined,
+            isArchivedView,
+            view.kind === 'project' ? view.projectId : undefined,
+            view.kind === 'mine',
+          );
+          const key = listKeyOf(view, isArchivedView, searchQuery);
+          const pending = pendingDeletes.current;
+          response.entries.forEach((entry) => pending.get(entry.id)?.lists.add(key));
+          // Pending deletions on pages loaded before (or not yet) still count there.
+          const hidden = [...pending.values()].filter(({ lists }) => lists.has(key)).length;
+          return {
+            visible: response.entries.filter((entry) => !pending.has(entry.id)),
+            total: Math.max(response.total - hidden, 0),
+          };
+        });
 
         if (append) {
-          setEntries((prev) => [...prev, ...response.entries]);
+          // Pages are counted on the server: an entry put back here meanwhile (an
+          // undo) pushed the next page's first entry onto the one already shown.
+          setEntries((prev) => {
+            const shown = new Set(prev.map((entry) => entry.id));
+            return [...prev, ...visible.filter((entry) => !shown.has(entry.id))];
+          });
         } else {
-          setEntries(response.entries);
+          setEntries(visible);
         }
 
-        setTotal(response.total);
+        setTotal(listTotal);
       } catch (error) {
         console.error('Failed to fetch entries:', error);
       } finally {
@@ -171,6 +256,8 @@ function App() {
     },
     [searchQuery, isArchivedView, view],
   );
+  const fetchEntriesRef = useRef(fetchEntries);
+  fetchEntriesRef.current = fetchEntries;
 
   const fetchProjects = useCallback(async () => {
     try {
@@ -264,6 +351,10 @@ function App() {
   };
 
   const handleLogout = async () => {
+    // Deletions still in their undo window go through before the session ends.
+    const pending = [...pendingDeletes.current.values()];
+    await Promise.allSettled(pending.map(({ entry }) => commitDelete(entry.id)));
+    pending.forEach(({ toastId }) => toast.dismiss(toastId));
     await logout();
     setEntries([]);
     setPromptTemplates([]);
@@ -281,20 +372,95 @@ function App() {
     setProjectsLoaded(false);
   };
 
-  const handleDeleteEntry = async (entry: Entry) => {
-    try {
-      await entryApi.deleteEntry(entry.id);
-      setEntries((prev) => prev.filter((e) => e.id !== entry.id));
-      setTotal((prev) => prev - 1);
-
-      if (selectedEntry?.id === entry.id) {
-        setSelectedEntry(null);
-      }
-    } catch (error) {
-      console.error('Failed to delete entry:', error);
-      throw error;
-    }
+  // Starts the list over at page 1. Reads refs only, so a toast's callback from an
+  // earlier render still reloads the list shown now.
+  const reloadFirstPage = () => {
+    setPage(1);
+    setAutoRefreshEnabled(!isArchivedViewRef.current && !searchQueryRef.current);
+    fetchEntriesRef.current(1, false);
   };
+
+  // Puts an entry back after an undo or a failed call. The user may have moved to
+  // another list meanwhile; that one is reloaded instead, with the entry in it if it fits.
+  const restoreEntry = (entry: Entry, deletedFrom: string) => {
+    if (listKeyRef.current !== deletedFrom) {
+      reloadFirstPage();
+      return;
+    }
+    const listed = entriesRef.current.some((current) => current.id === entry.id);
+    setEntries((prev) => insertInOrder(prev, entry));
+    if (!listed) setTotal((prev) => prev + 1);
+  };
+
+  // Leaves pendingDeletes within its turn, before the next list read starts.
+  const sendDelete = (entryId: string, entry: Entry, deletedFrom: string) =>
+    inTurn(listTurn, async () => {
+      try {
+        await entryApi.deleteEntry(entryId);
+      } catch (error) {
+        // Already gone is what was asked for.
+        if (axios.isAxiosError(error) && error.response?.status === 404) return;
+        console.error('Failed to delete entry:', error);
+        restoreEntry(entry, deletedFrom);
+        toast.show({
+          tone: 'error',
+          message: <>Could not delete {quoted(entry)}. Please try again.</>,
+        });
+      } finally {
+        pendingDeletes.current.delete(entryId);
+      }
+    });
+
+  const commitDelete = (entryId: string): Promise<void> => {
+    const pending = pendingDeletes.current.get(entryId);
+    if (!pending) return Promise.resolve();
+    pending.request ??= sendDelete(entryId, pending.entry, pending.deletedFrom);
+    return pending.request;
+  };
+
+  const handleDeleteEntry = (entry: Entry) => {
+    if (pendingDeletes.current.has(entry.id)) return;
+    const deletedFrom = listKeyRef.current;
+    setEntries((prev) => prev.filter((e) => e.id !== entry.id));
+    setTotal((prev) => Math.max(prev - 1, 0));
+    if (selectedEntry?.id === entry.id) {
+      setSelectedEntry(null);
+    }
+
+    const toastId = toast.show({
+      message: <>Deleted {quoted(entry)}</>,
+      duration: UNDO_DELETE_MS,
+      action: {
+        label: 'Undo',
+        onAction: () => {
+          const pending = pendingDeletes.current.get(entry.id);
+          // Too late once the call is on its way.
+          if (!pending || pending.request) return;
+          pendingDeletes.current.delete(entry.id);
+          restoreEntry(entry, deletedFrom);
+        },
+      },
+      onClose: (reason) => {
+        if (reason !== 'action') void commitDelete(entry.id);
+      },
+    });
+    pendingDeletes.current.set(entry.id, {
+      entry,
+      toastId,
+      deletedFrom,
+      lists: new Set([deletedFrom]),
+    });
+  };
+
+  // A closing tab cannot wait for the undo window: send what is pending right away.
+  useEffect(() => {
+    const flush = () => {
+      pendingDeletes.current.forEach((_, entryId) => entryApi.deleteEntryOnUnload(entryId));
+      pendingDeletes.current.clear();
+    };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
 
   const handleLoadMore = () => {
     setIsLoadingMore(true);
@@ -304,11 +470,7 @@ function App() {
     fetchEntries(nextPage, true);
   };
 
-  const handleRefresh = () => {
-    setPage(1);
-    setAutoRefreshEnabled(!isArchivedView && !searchQuery);
-    fetchEntries(1, false);
-  };
+  const handleRefresh = reloadFirstPage;
 
   const handleSearchChange = (query: string) => {
     setSearchQuery(query);
@@ -357,20 +519,49 @@ function App() {
     }
   };
 
-  const handleToggleArchive = async (entry: Entry, archived: boolean) => {
-    const updatedEntry = await entryApi.setArchived(entry.id, archived);
-
-    if (updatedEntry.archived === isArchivedView) {
-      setEntries((prev) =>
-        prev.map((currentEntry) =>
-          currentEntry.id === updatedEntry.id ? updatedEntry : currentEntry,
-        ),
-      );
+  const applyArchiveState = (updatedEntry: Entry, changedFrom: string) => {
+    if (listKeyRef.current !== changedFrom) {
+      reloadFirstPage();
       return;
     }
+    const listed = entriesRef.current.some((current) => current.id === updatedEntry.id);
+    if (updatedEntry.archived === isArchivedViewRef.current) {
+      setEntries((prev) => insertInOrder(prev, updatedEntry));
+      if (!listed) setTotal((count) => count + 1);
+      return;
+    }
+    setEntries((prev) => prev.filter((current) => current.id !== updatedEntry.id));
+    if (listed) setTotal((count) => Math.max(count - 1, 0));
+  };
 
-    setEntries((prev) => prev.filter((currentEntry) => currentEntry.id !== updatedEntry.id));
-    setTotal((prev) => Math.max(prev - 1, 0));
+  // No confirmation: archiving is undone from the toast it shows. An undo passes the
+  // list the archive was done in (undoFrom), which may no longer be the one shown.
+  const handleToggleArchive = async (entry: Entry, archived: boolean, undoFrom?: string) => {
+    const changedFrom = undoFrom ?? listKeyRef.current;
+    let updatedEntry: Entry;
+    try {
+      updatedEntry = await entryApi.setArchived(entry.id, archived);
+    } catch (error) {
+      console.error('Failed to update archive state:', error);
+      toast.show({
+        tone: 'error',
+        message: (
+          <>
+            Could not {archived ? 'archive' : 'unarchive'} {quoted(entry)}. Please try again.
+          </>
+        ),
+      });
+      return;
+    }
+    applyArchiveState(updatedEntry, changedFrom);
+    if (undoFrom !== undefined) return;
+    toast.show({
+      message: archived ? <>Archived {quoted(entry)}</> : <>Unarchived {quoted(entry)}</>,
+      action: {
+        label: 'Undo',
+        onAction: () => void handleToggleArchive(updatedEntry, !archived, changedFrom),
+      },
+    });
   };
 
   const handleMoveToProject = async (entry: Entry, projectId: string | null) => {

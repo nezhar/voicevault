@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, X, FileText, AlertCircle, Eye, EyeOff, Copy, Check } from 'lucide-react';
+import { Send, FileText, AlertCircle, Eye, EyeOff, Copy, Check } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { Entry, ChatMessage, ChatProgress, PromptTemplate } from '../types';
 import { entryApi } from '../services/api';
 import { PromptTemplatePreviewModal } from './PromptTemplatePreviewModal';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 import { useCan } from '../hooks/useCan';
+import { Modal } from './ui/Modal';
 
 interface ChatInterfaceProps {
   entry: Entry;
@@ -251,363 +252,349 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black bg-opacity-50 sm:items-center sm:p-4">
-      {/* Full screen on phones, a dialog from sm up */}
-      <div className="flex h-full w-full flex-col bg-white shadow-xl sm:h-[80vh] sm:max-w-4xl sm:rounded-lg">
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-gray-200 p-3 sm:items-center sm:p-4">
-          <div className="flex min-w-0 items-start space-x-3 sm:items-center">
-            <FileText className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 sm:mt-0" />
-            <div className="min-w-0">
-              <h3 className="truncate font-semibold text-gray-900" title={entry.title}>
-                {entry.title}
+    <Modal
+      open
+      onClose={onClose}
+      title={
+        <span className="block truncate" title={entry.title}>
+          {entry.title}
+        </span>
+      }
+      description={`Chat about this content • ${entry.transcript?.length || 0} characters`}
+      headerExtra={
+        entry.transcript && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <button
+              onClick={() => setShowTranscript(!showTranscript)}
+              className="inline-flex items-center px-2 py-1 text-xs text-primary-600 hover:text-primary-700 hover:bg-primary-50 rounded transition-colors"
+              title={showTranscript ? 'Hide transcript' : 'View transcript'}
+            >
+              {showTranscript ? (
+                <>
+                  <EyeOff className="h-3 w-3 mr-1" />
+                  Hide
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3 w-3 mr-1" />
+                  View
+                </>
+              )}
+            </button>
+            <button
+              onClick={handleCopyTranscript}
+              aria-label="Copy transcript to clipboard"
+              className={`inline-flex items-center px-2 py-1 text-xs rounded transition-colors ${
+                transcriptCopied
+                  ? 'text-green-700 bg-green-50 hover:bg-green-100'
+                  : 'text-primary-600 hover:text-primary-700 hover:bg-primary-50'
+              }`}
+              title={transcriptCopied ? 'Copied!' : 'Copy transcript to clipboard'}
+            >
+              {transcriptCopied ? (
+                <>
+                  <Check className="h-3 w-3 mr-1" />
+                  Copied!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3 mr-1" />
+                  Copy
+                </>
+              )}
+            </button>
+            <SubtitleDownloadButton entry={entry} variant="compact" />
+          </div>
+        )
+      }
+      icon={FileText}
+      size="4xl"
+      tall
+      // Closing ends the conversation: only Escape or the close button do that.
+      closeOnBackdrop={false}
+      closeLabel="Close chat"
+      bodyClassName="flex min-h-0 flex-1 flex-col"
+    >
+      {/* Transcript Display */}
+      {showTranscript && entry.transcript && (
+        <div className="border-b border-gray-200 bg-gray-50">
+          <div className="max-h-48 overflow-y-auto p-3 sm:p-4">
+            <h4 className="text-sm font-medium text-gray-900 mb-2">Transcript</h4>
+            <div className="text-sm text-gray-700 whitespace-pre-wrap">{entry.transcript}</div>
+          </div>
+        </div>
+      )}
+
+      {/* Messages */}
+      <div className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
+        {!isEntryReady ? (
+          <div className="flex items-center justify-center h-full">
+            <div className="text-center">
+              <AlertCircle className="h-12 w-12 text-gray-400 mx-auto mb-4" />
+              <h3 className="text-lg font-medium text-gray-900 mb-2">
+                {entry.status === 'NEW' || entry.status === 'IN_PROGRESS'
+                  ? 'Processing in Progress'
+                  : 'Transcript Not Available'}
               </h3>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <p className="text-xs text-gray-500 sm:text-sm">
-                  Chat about this content • {entry.transcript?.length || 0} characters
-                </p>
-                {entry.transcript && (
-                  <>
+              <p className="text-gray-500">
+                {entry.status === 'NEW' || entry.status === 'IN_PROGRESS'
+                  ? 'Please wait for the transcript to be generated before starting a chat.'
+                  : "This entry doesn't have a transcript available for chatting."}
+              </p>
+              <p className="text-sm text-gray-400 mt-2">Current status: {entry.status}</p>
+            </div>
+          </div>
+        ) : (
+          <>
+            {messages.map((message) => (
+              <div
+                key={message.id}
+                className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
+                <div
+                  className={`max-w-[88%] rounded-lg px-4 py-2 sm:max-w-[70%] ${
+                    message.sender === 'user'
+                      ? 'bg-primary-600 text-white'
+                      : 'bg-gray-100 text-gray-900'
+                  }`}
+                >
+                  <div className="text-sm">
+                    {message.sender === 'user' ? (
+                      <p className="whitespace-pre-wrap">{message.content}</p>
+                    ) : (
+                      <ReactMarkdown
+                        components={{
+                          // Custom styling for markdown elements
+                          p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+                          ul: ({ children }) => (
+                            <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
+                          ),
+                          ol: ({ children }) => (
+                            <ol className="list-decimal list-inside mb-2 space-y-1">{children}</ol>
+                          ),
+                          li: ({ children }) => <li className="mb-1">{children}</li>,
+                          strong: ({ children }) => (
+                            <strong className="font-semibold">{children}</strong>
+                          ),
+                          em: ({ children }) => <em className="italic">{children}</em>,
+                          code: ({ children, className }) => {
+                            const content = String(children);
+                            const isBlockCode = Boolean(className) || content.includes('\n');
+
+                            if (!isBlockCode) {
+                              return (
+                                <code className="bg-gray-200 text-gray-800 px-1 py-0.5 rounded text-xs font-mono">
+                                  {children}
+                                </code>
+                              );
+                            }
+                            return (
+                              <pre className="bg-gray-800 text-green-400 p-2 rounded text-xs overflow-x-auto my-2">
+                                <code>{children}</code>
+                              </pre>
+                            );
+                          },
+                          blockquote: ({ children }) => (
+                            <blockquote className="border-l-4 border-gray-300 pl-4 italic my-2">
+                              {children}
+                            </blockquote>
+                          ),
+                          h1: ({ children }) => (
+                            <h1 className="text-lg font-bold mb-2">{children}</h1>
+                          ),
+                          h2: ({ children }) => (
+                            <h2 className="text-base font-bold mb-2">{children}</h2>
+                          ),
+                          h3: ({ children }) => (
+                            <h3 className="text-sm font-bold mb-2">{children}</h3>
+                          ),
+                        }}
+                      >
+                        {message.content}
+                      </ReactMarkdown>
+                    )}
+                  </div>
+                  <div
+                    className={`flex items-center justify-between mt-1 ${
+                      message.sender === 'user' ? 'text-primary-100' : 'text-gray-500'
+                    }`}
+                  >
+                    <p className="text-xs">{formatTime(message.timestamp)}</p>
+                    {message.sender === 'assistant' && (
+                      <button
+                        onClick={() => copyToClipboard(message.content, message.id)}
+                        className={`ml-2 p-1 rounded hover:bg-gray-200 transition-colors ${
+                          copiedMessageId === message.id
+                            ? 'text-green-600'
+                            : 'text-gray-400 hover:text-gray-600'
+                        }`}
+                        title={copiedMessageId === message.id ? 'Copied!' : 'Copy raw markdown'}
+                      >
+                        {copiedMessageId === message.id ? (
+                          <Check className="h-3 w-3" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {isLoading && (
+              <div className="flex justify-start">
+                <div className="bg-gray-100 rounded-lg px-4 py-2 flex items-center gap-3">
+                  <div className="flex space-x-1">
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100" />
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200" />
+                  </div>
+                  {progress?.stage === 'map' && (
+                    <span className="text-xs text-gray-500" role="status">
+                      Reading the transcript: section {progress.done} of {progress.total}
+                    </span>
+                  )}
+                  {progress?.stage === 'reduce' && readSections && (
+                    <span className="text-xs text-gray-500" role="status">
+                      Writing the answer…
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex justify-start">
+                <div className="bg-red-100 border border-red-200 rounded-lg px-4 py-2">
+                  <p className="text-sm text-red-700">{error}</p>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Input */}
+      {canChat ? (
+        <div className="border-t border-gray-200 p-3 sm:p-4">
+          <form onSubmit={handleSendMessage} className="flex items-end gap-2 sm:items-stretch">
+            <textarea
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              placeholder={isEntryReady ? 'Ask about the content...' : 'Waiting for transcript...'}
+              disabled={isLoading || !isEntryReady}
+              rows={Math.min(Math.max(inputValue.split('\n').length, 2), 6)}
+              className="min-w-0 flex-1 resize-y rounded-md border border-gray-300 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-primary-500 disabled:opacity-50"
+            />
+            <button
+              type="submit"
+              disabled={!inputValue.trim() || isLoading || !isEntryReady}
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-md bg-primary-600 px-4 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
+              aria-label="Send message"
+              title="Send message"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+
+          {isEntryReady && messages.length <= 1 && (
+            // Scrolls on its own on phones so the conversation keeps most of the screen.
+            <div className="mt-3 max-h-[40vh] space-y-4 overflow-y-auto sm:mt-4 sm:max-h-none sm:overflow-visible">
+              <div>
+                <p className="mb-2 text-xs text-gray-500">Quick fill</p>
+                <div className="flex flex-wrap gap-2">
+                  {suggestedQuestions.map((question, index) => (
                     <button
-                      onClick={() => setShowTranscript(!showTranscript)}
-                      className="inline-flex items-center px-2 py-1 text-xs text-primary-600 hover:text-primary-700 hover:bg-primary-50 rounded transition-colors"
-                      title={showTranscript ? 'Hide transcript' : 'View transcript'}
+                      key={index}
+                      onClick={() => handleQuestionClick(question)}
+                      disabled={isLoading}
+                      className="rounded-full border border-gray-200 bg-gray-100 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 sm:py-1"
                     >
-                      {showTranscript ? (
-                        <>
-                          <EyeOff className="h-3 w-3 mr-1" />
-                          Hide
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3 w-3 mr-1" />
-                          View
-                        </>
-                      )}
+                      {question}
                     </button>
-                    <button
-                      onClick={handleCopyTranscript}
-                      aria-label="Copy transcript to clipboard"
-                      className={`inline-flex items-center px-2 py-1 text-xs rounded transition-colors ${
-                        transcriptCopied
-                          ? 'text-green-700 bg-green-50 hover:bg-green-100'
-                          : 'text-primary-600 hover:text-primary-700 hover:bg-primary-50'
-                      }`}
-                      title={transcriptCopied ? 'Copied!' : 'Copy transcript to clipboard'}
-                    >
-                      {transcriptCopied ? (
-                        <>
-                          <Check className="h-3 w-3 mr-1" />
-                          Copied!
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3 mr-1" />
-                          Copy
-                        </>
-                      )}
-                    </button>
-                    <SubtitleDownloadButton entry={entry} variant="compact" />
-                  </>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs text-gray-500">Prompt templates</p>
+                  {isLoadingTemplates && (
+                    <span className="text-[11px] text-gray-400">Loading...</span>
+                  )}
+                </div>
+
+                {promptTemplatesError && (
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {promptTemplatesError}
+                  </div>
+                )}
+
+                {!promptTemplatesError && promptTemplates.length > 0 && (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {promptTemplates.map((template) => (
+                      <div
+                        key={template.id}
+                        className="rounded-xl border border-gray-200 bg-gray-50/70 p-3"
+                      >
+                        <div className="space-y-1">
+                          <p className="font-medium text-gray-900">{template.label}</p>
+                          <p className="text-sm text-gray-500">
+                            {template.preview_text || 'Reusable markdown prompt'}
+                          </p>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <button
+                            onClick={() => setPreviewTemplate(template)}
+                            disabled={isLoading}
+                            aria-label={`Preview ${template.label}`}
+                            className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
+                          >
+                            Preview
+                          </button>
+                          <button
+                            onClick={() => handleTemplateUse(template, false)}
+                            disabled={isLoading}
+                            aria-label={`Use Only ${template.label}`}
+                            className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
+                          >
+                            Use Only
+                          </button>
+                          <button
+                            onClick={() => handleTemplateUse(template, true)}
+                            disabled={isLoading}
+                            aria-label={`Use & Send ${template.label}`}
+                            className={`${templateButton} bg-primary-600 text-white hover:bg-primary-700`}
+                          >
+                            Use &amp; Send
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!promptTemplatesError && !isLoadingTemplates && promptTemplates.length === 0 && (
+                  <p className="text-sm text-gray-500">No prompt templates are active yet.</p>
                 )}
               </div>
             </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600"
-            aria-label="Close chat"
-            title="Close chat"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Transcript Display */}
-        {showTranscript && entry.transcript && (
-          <div className="border-b border-gray-200 bg-gray-50">
-            <div className="max-h-48 overflow-y-auto p-3 sm:p-4">
-              <h4 className="text-sm font-medium text-gray-900 mb-2">Transcript</h4>
-              <div className="text-sm text-gray-700 whitespace-pre-wrap">{entry.transcript}</div>
-            </div>
-          </div>
-        )}
-
-        {/* Messages */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-3 sm:p-4">
-          {!isEntryReady ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center">
-                <AlertCircle className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <h3 className="text-lg font-medium text-gray-900 mb-2">
-                  {entry.status === 'NEW' || entry.status === 'IN_PROGRESS'
-                    ? 'Processing in Progress'
-                    : 'Transcript Not Available'}
-                </h3>
-                <p className="text-gray-500">
-                  {entry.status === 'NEW' || entry.status === 'IN_PROGRESS'
-                    ? 'Please wait for the transcript to be generated before starting a chat.'
-                    : "This entry doesn't have a transcript available for chatting."}
-                </p>
-                <p className="text-sm text-gray-400 mt-2">Current status: {entry.status}</p>
-              </div>
-            </div>
-          ) : (
-            <>
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={`flex ${message.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className={`max-w-[88%] rounded-lg px-4 py-2 sm:max-w-[70%] ${
-                      message.sender === 'user'
-                        ? 'bg-primary-600 text-white'
-                        : 'bg-gray-100 text-gray-900'
-                    }`}
-                  >
-                    <div className="text-sm">
-                      {message.sender === 'user' ? (
-                        <p className="whitespace-pre-wrap">{message.content}</p>
-                      ) : (
-                        <ReactMarkdown
-                          components={{
-                            // Custom styling for markdown elements
-                            p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-                            ul: ({ children }) => (
-                              <ul className="list-disc list-inside mb-2 space-y-1">{children}</ul>
-                            ),
-                            ol: ({ children }) => (
-                              <ol className="list-decimal list-inside mb-2 space-y-1">
-                                {children}
-                              </ol>
-                            ),
-                            li: ({ children }) => <li className="mb-1">{children}</li>,
-                            strong: ({ children }) => (
-                              <strong className="font-semibold">{children}</strong>
-                            ),
-                            em: ({ children }) => <em className="italic">{children}</em>,
-                            code: ({ children, className }) => {
-                              const content = String(children);
-                              const isBlockCode = Boolean(className) || content.includes('\n');
-
-                              if (!isBlockCode) {
-                                return (
-                                  <code className="bg-gray-200 text-gray-800 px-1 py-0.5 rounded text-xs font-mono">
-                                    {children}
-                                  </code>
-                                );
-                              }
-                              return (
-                                <pre className="bg-gray-800 text-green-400 p-2 rounded text-xs overflow-x-auto my-2">
-                                  <code>{children}</code>
-                                </pre>
-                              );
-                            },
-                            blockquote: ({ children }) => (
-                              <blockquote className="border-l-4 border-gray-300 pl-4 italic my-2">
-                                {children}
-                              </blockquote>
-                            ),
-                            h1: ({ children }) => (
-                              <h1 className="text-lg font-bold mb-2">{children}</h1>
-                            ),
-                            h2: ({ children }) => (
-                              <h2 className="text-base font-bold mb-2">{children}</h2>
-                            ),
-                            h3: ({ children }) => (
-                              <h3 className="text-sm font-bold mb-2">{children}</h3>
-                            ),
-                          }}
-                        >
-                          {message.content}
-                        </ReactMarkdown>
-                      )}
-                    </div>
-                    <div
-                      className={`flex items-center justify-between mt-1 ${
-                        message.sender === 'user' ? 'text-primary-100' : 'text-gray-500'
-                      }`}
-                    >
-                      <p className="text-xs">{formatTime(message.timestamp)}</p>
-                      {message.sender === 'assistant' && (
-                        <button
-                          onClick={() => copyToClipboard(message.content, message.id)}
-                          className={`ml-2 p-1 rounded hover:bg-gray-200 transition-colors ${
-                            copiedMessageId === message.id
-                              ? 'text-green-600'
-                              : 'text-gray-400 hover:text-gray-600'
-                          }`}
-                          title={copiedMessageId === message.id ? 'Copied!' : 'Copy raw markdown'}
-                        >
-                          {copiedMessageId === message.id ? (
-                            <Check className="h-3 w-3" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {isLoading && (
-                <div className="flex justify-start">
-                  <div className="bg-gray-100 rounded-lg px-4 py-2 flex items-center gap-3">
-                    <div className="flex space-x-1">
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" />
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100" />
-                      <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200" />
-                    </div>
-                    {progress?.stage === 'map' && (
-                      <span className="text-xs text-gray-500" role="status">
-                        Reading the transcript: section {progress.done} of {progress.total}
-                      </span>
-                    )}
-                    {progress?.stage === 'reduce' && readSections && (
-                      <span className="text-xs text-gray-500" role="status">
-                        Writing the answer…
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {error && (
-                <div className="flex justify-start">
-                  <div className="bg-red-100 border border-red-200 rounded-lg px-4 py-2">
-                    <p className="text-sm text-red-700">{error}</p>
-                  </div>
-                </div>
-              )}
-            </>
           )}
 
-          <div ref={messagesEndRef} />
+          {!isEntryReady && (
+            <div className="mt-2 text-xs text-gray-500">
+              ⏳ Chat will be available once the transcript is ready
+            </div>
+          )}
         </div>
-
-        {/* Input */}
-        {canChat ? (
-          <div className="border-t border-gray-200 p-3 sm:p-4">
-            <form onSubmit={handleSendMessage} className="flex items-end gap-2 sm:items-stretch">
-              <textarea
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                placeholder={
-                  isEntryReady ? 'Ask about the content...' : 'Waiting for transcript...'
-                }
-                disabled={isLoading || !isEntryReady}
-                rows={Math.min(Math.max(inputValue.split('\n').length, 2), 6)}
-                className="min-w-0 flex-1 resize-y rounded-md border border-gray-300 px-3 py-2 focus:border-primary-500 focus:outline-none focus:ring-primary-500 disabled:opacity-50"
-              />
-              <button
-                type="submit"
-                disabled={!inputValue.trim() || isLoading || !isEntryReady}
-                className="flex min-h-11 min-w-11 items-center justify-center rounded-md bg-primary-600 px-4 py-2 text-white transition-colors hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500 disabled:cursor-not-allowed disabled:opacity-50"
-                aria-label="Send message"
-                title="Send message"
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            </form>
-
-            {isEntryReady && messages.length <= 1 && (
-              // Scrolls on its own on phones so the conversation keeps most of the screen.
-              <div className="mt-3 max-h-[40vh] space-y-4 overflow-y-auto sm:mt-4 sm:max-h-none sm:overflow-visible">
-                <div>
-                  <p className="mb-2 text-xs text-gray-500">Quick fill</p>
-                  <div className="flex flex-wrap gap-2">
-                    {suggestedQuestions.map((question, index) => (
-                      <button
-                        key={index}
-                        onClick={() => handleQuestionClick(question)}
-                        disabled={isLoading}
-                        className="rounded-full border border-gray-200 bg-gray-100 px-3 py-2 text-xs text-gray-700 transition-colors hover:bg-gray-200 disabled:cursor-not-allowed disabled:opacity-50 sm:py-1"
-                      >
-                        {question}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <p className="text-xs text-gray-500">Prompt templates</p>
-                    {isLoadingTemplates && (
-                      <span className="text-[11px] text-gray-400">Loading...</span>
-                    )}
-                  </div>
-
-                  {promptTemplatesError && (
-                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                      {promptTemplatesError}
-                    </div>
-                  )}
-
-                  {!promptTemplatesError && promptTemplates.length > 0 && (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {promptTemplates.map((template) => (
-                        <div
-                          key={template.id}
-                          className="rounded-xl border border-gray-200 bg-gray-50/70 p-3"
-                        >
-                          <div className="space-y-1">
-                            <p className="font-medium text-gray-900">{template.label}</p>
-                            <p className="text-sm text-gray-500">
-                              {template.preview_text || 'Reusable markdown prompt'}
-                            </p>
-                          </div>
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            <button
-                              onClick={() => setPreviewTemplate(template)}
-                              disabled={isLoading}
-                              aria-label={`Preview ${template.label}`}
-                              className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
-                            >
-                              Preview
-                            </button>
-                            <button
-                              onClick={() => handleTemplateUse(template, false)}
-                              disabled={isLoading}
-                              aria-label={`Use Only ${template.label}`}
-                              className={`${templateButton} border border-gray-200 bg-white text-gray-700 hover:bg-gray-100`}
-                            >
-                              Use Only
-                            </button>
-                            <button
-                              onClick={() => handleTemplateUse(template, true)}
-                              disabled={isLoading}
-                              aria-label={`Use & Send ${template.label}`}
-                              className={`${templateButton} bg-primary-600 text-white hover:bg-primary-700`}
-                            >
-                              Use &amp; Send
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {!promptTemplatesError && !isLoadingTemplates && promptTemplates.length === 0 && (
-                    <p className="text-sm text-gray-500">No prompt templates are active yet.</p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {!isEntryReady && (
-              <div className="mt-2 text-xs text-gray-500">
-                ⏳ Chat will be available once the transcript is ready
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="border-t border-gray-200 p-3 text-sm text-gray-500 sm:p-4">
-            You can read this transcript, but chat is not enabled for you here.
-          </div>
-        )}
-      </div>
+      ) : (
+        <div className="border-t border-gray-200 p-3 text-sm text-gray-500 sm:p-4">
+          You can read this transcript, but chat is not enabled for you here.
+        </div>
+      )}
 
       <PromptTemplatePreviewModal
         bodyMarkdown={previewTemplate?.body_markdown ?? ''}
@@ -615,6 +602,6 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         title={previewTemplate?.label ?? 'Prompt template preview'}
         onClose={() => setPreviewTemplate(null)}
       />
-    </div>
+    </Modal>
   );
 };
