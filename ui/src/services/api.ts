@@ -10,6 +10,7 @@ import {
   ChatProgress,
   ChatStreamEvent,
   SummaryResponse,
+  ModelsResponse,
   PromptTemplate,
   PromptTemplateCreate,
   PromptTemplateUpdate,
@@ -115,7 +116,7 @@ const readChatStream = async (
         onProgress(event);
       } else if (event.type === 'answer') {
         reader.cancel().catch(() => undefined);
-        return { message: event.message, timestamp: event.timestamp };
+        return { message: event.message, timestamp: event.timestamp, model: event.model };
       } else {
         throw new Error(event.detail);
       }
@@ -166,6 +167,7 @@ export const entryApi = {
     file: File,
     language?: string | null,
     projectId?: string | null,
+    asrModel?: string | null,
   ): Promise<Entry> => {
     const formData = new FormData();
     formData.append('title', title);
@@ -175,6 +177,9 @@ export const entryApi = {
     }
     if (projectId) {
       formData.append('project_id', projectId);
+    }
+    if (asrModel) {
+      formData.append('asr_model', asrModel);
     }
 
     const response = await api.post('/entries/upload', formData, {
@@ -325,8 +330,8 @@ export const entryApi = {
   },
 
   // Generate summary
-  generateSummary: async (id: string): Promise<SummaryResponse> => {
-    const response = await api.post(`/entries/${id}/summary`);
+  generateSummary: async (id: string, model?: string | null): Promise<SummaryResponse> => {
+    const response = await api.post(`/entries/${id}/summary`, model ? { model } : undefined);
     return response.data;
   },
 
@@ -543,6 +548,14 @@ export const oauthApi = {
 
   deny: async (id: string): Promise<{ redirect_to: string }> => {
     const response = await api.post(`/oauth/requests/${id}/deny`);
+    return response.data;
+  },
+};
+
+export const modelApi = {
+  // The LLM and ASR models a request may name (LLM_MODELS / ASR_MODELS), with defaults
+  list: async (): Promise<ModelsResponse> => {
+    const response = await api.get('/models');
     return response.data;
   },
 };

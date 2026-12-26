@@ -2,7 +2,11 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { entryApi } from '../services/api';
 import { Entry } from '../types';
+import { hasModelChoice, isModelOffered, useModels } from '../hooks/useModels';
+import { errorFrom } from '../utils/errors';
+import { transcribedWith } from '../utils/models';
 import { LanguageSelect } from './LanguageSelect';
+import { ModelSelect } from './ModelSelect';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
@@ -29,6 +33,11 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
   const [language, setLanguage] = useState<string | null>(entry.language ?? null);
   const [languageTouched, setLanguageTouched] = useState(false);
   const [regenerateTranscript, setRegenerateTranscript] = useState(false);
+  // The model to transcribe with again; starts as the one this entry asked for
+  const [asrModel, setAsrModel] = useState<string | null>(entry.asr_model ?? null);
+  const models = useModels();
+  const asrChoice = hasModelChoice(models?.asr) ? models.asr : null;
+  const currentTranscription = entry.transcript ? transcribedWith(entry) : null;
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -45,6 +54,7 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
       setLanguage(entry.language ?? null);
       setLanguageTouched(false);
       setRegenerateTranscript(false);
+      setAsrModel(entry.asr_model ?? null);
       setError(null);
     }
   }, [isOpen, entry]);
@@ -74,6 +84,7 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
 
     setIsSaving(true);
     setError(null);
+    const regenerate = regenerateTranscript && canRegenerate;
     try {
       const updated = await entryApi.updateMetadata(entry.id, {
         title: trimmedTitle,
@@ -81,13 +92,16 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
         additional_context: trimmedContext || undefined,
         language: languageTouched ? language : undefined,
         language_set: languageTouched || undefined,
-        regenerate_transcript: regenerateTranscript && canRegenerate ? true : undefined,
+        regenerate_transcript: regenerate || undefined,
+        // A model no longer offered is shown, and sent, as the default
+        asr_model:
+          regenerate && asrChoice && isModelOffered(asrChoice, asrModel) ? asrModel : undefined,
       });
       onSaved(updated);
       onClose();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to save metadata.';
-      setError(message);
+      setError(errorFrom(err, message));
     } finally {
       setIsSaving(false);
     }
@@ -233,8 +247,32 @@ export const EntryMetadataModal: React.FC<EntryMetadataModalProps> = ({
                   ? 'This entry is already queued or being processed.'
                   : 'Replaces the existing transcript by re-running the ASR pipeline. Useful after a model or feature change.'}
             </span>
+            {currentTranscription && (
+              <span className="mt-1 block text-xs text-gray-500">
+                Current transcript: {currentTranscription}
+              </span>
+            )}
           </span>
         </label>
+        {regenerateTranscript && canRegenerate && asrChoice && (
+          <div className="mt-3 pl-6">
+            <label
+              htmlFor="entry-regenerate-model"
+              className="block text-xs font-medium text-gray-700"
+            >
+              Transcription model
+            </label>
+            <ModelSelect
+              id="entry-regenerate-model"
+              choice={asrChoice}
+              value={asrModel}
+              onChange={setAsrModel}
+              disabled={isSaving}
+              className="mt-1 block w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+              describe
+            />
+          </div>
+        )}
       </div>
 
       {error && (

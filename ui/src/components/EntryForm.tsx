@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
-import axios from 'axios';
 import { Upload, Link, FileText } from 'lucide-react';
 import { entryApi } from '../services/api';
 import { Capability, Entry, Project, roleAtLeast } from '../types';
 import { useCan } from '../hooks/useCan';
+import { useModelPreference } from '../hooks/useModels';
+import { errorFrom } from '../utils/errors';
 import { LanguageSelect } from './LanguageSelect';
+import { ModelSelect } from './ModelSelect';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
@@ -59,6 +61,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
   const [transcript, setTranscript] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState<string | null>(null);
+  const { choice: asrChoice, model: asrModel, setModel: setAsrModel } = useModelPreference('asr');
   const [projectId, setProjectId] = useState<string>(
     initialProjectId && editableProjects.some((p) => p.id === initialProjectId)
       ? initialProjectId
@@ -99,6 +102,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
           source_url: url.trim(),
           language: language ?? undefined,
           project_id: projectId || null,
+          asr_model: asrModel ?? undefined,
         });
       } else if (submissionType === 'transcript') {
         if (!transcript.trim()) {
@@ -119,6 +123,7 @@ export const EntryForm: React.FC<EntryFormProps> = ({
           file,
           language,
           projectId || null,
+          asrModel,
         );
       }
 
@@ -132,9 +137,8 @@ export const EntryForm: React.FC<EntryFormProps> = ({
       setProjectId('');
       onClose();
     } catch (err) {
-      const detail = axios.isAxiosError(err) ? err.response?.data?.detail : undefined;
       const message = err instanceof Error ? err.message : undefined;
-      setError(detail || message || 'An error occurred');
+      setError(errorFrom(err, message || 'An error occurred'));
     } finally {
       setIsSubmitting(false);
     }
@@ -283,6 +287,23 @@ export const EntryForm: React.FC<EntryFormProps> = ({
             Auto-detect works for most recordings. Set explicitly if the audio is in a single known
             language to improve accuracy.
           </p>
+        </div>
+      )}
+
+      {submissionType !== 'transcript' && asrChoice && (
+        <div>
+          <label htmlFor="entry-asr-model" className="block text-sm font-medium text-gray-700 mb-1">
+            Transcription model
+          </label>
+          <ModelSelect
+            id="entry-asr-model"
+            choice={asrChoice}
+            value={asrModel}
+            onChange={setAsrModel}
+            disabled={isSubmitting}
+            className={textField}
+            describe
+          />
         </div>
       )}
 

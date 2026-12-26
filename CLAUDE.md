@@ -445,6 +445,11 @@ The system uses dynamic provider initialization:
   `transcription_provider` / `transcription_model`. `requeue_for_transcription(asr_model=)` clears both
   and `summary_model`
 - MCP: `list_models`; `model` / `asr_model` on the chat, summary, upload, URL and metadata tools
+- UI: `useModels` (`ui/src/hooks/useModels.ts`) loads `GET /api/models` once per page;
+  `useModelPreference('llm'|'asr')` keeps the pick in localStorage (`voicevault.model.*`), falling back
+  to the default for a model no longer offered; `ModelSelect` shows only with a real choice
+  (`hasModelChoice`: several options, or one besides a null ASR default). Chat, `EntryForm` and the
+  regenerate box of `EntryMetadataModal` use it; `utils/models.ts:transcribedWith` labels the transcript
 
 ### Transcript Editing
 - Lines (`app/services/transcript_lines.py`) always come from the ASR output: segments, else

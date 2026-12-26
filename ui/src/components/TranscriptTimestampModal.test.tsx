@@ -311,3 +311,22 @@ describe('TranscriptTimestampModal editing', () => {
     expect(getTranscriptLines).not.toHaveBeenCalled();
   });
 });
+
+describe('TranscriptTimestampModal header', () => {
+  it('names the ASR provider and model that wrote the transcript', () => {
+    renderModal({
+      entry: { ...entry, transcription_provider: 'assemblyai', transcription_model: 'universal' },
+      startEditing: false,
+    });
+    expect(screen.getByTitle('ASR provider and model of this transcript')).toHaveTextContent(
+      'AssemblyAI · universal',
+    );
+  });
+
+  it('says nothing about it for a transcript from before model tracking', () => {
+    renderModal({ startEditing: false });
+    expect(
+      screen.queryByTitle('ASR provider and model of this transcript'),
+    ).not.toBeInTheDocument();
+  });
+});

@@ -6,6 +6,8 @@ import { entryApi } from '../services/api';
 import { PromptTemplatePreviewModal } from './PromptTemplatePreviewModal';
 import { SubtitleDownloadButton } from './SubtitleDownloadButton';
 import { useCan } from '../hooks/useCan';
+import { modelLabel, useModelPreference } from '../hooks/useModels';
+import { ModelSelect } from './ModelSelect';
 import { Modal } from './ui/Modal';
 
 interface ChatInterfaceProps {
@@ -18,6 +20,8 @@ interface Message {
   content: string;
   sender: 'user' | 'assistant';
   timestamp: Date;
+  // The LLM model that wrote an answer
+  model?: string;
 }
 
 const templateButton =
@@ -41,6 +45,12 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
   const [showTranscript, setShowTranscript] = useState(false);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [transcriptCopied, setTranscriptCopied] = useState(false);
+  const {
+    models,
+    choice: llmChoice,
+    model: llmModel,
+    setModel: setLlmModel,
+  } = useModelPreference('llm');
   const messagesEndRef = useRef<HTMLDivElement>(null);
   // Closing the chat cancels a pending answer, and with it the LLM calls left.
   const pendingChat = useRef<AbortController | null>(null);
@@ -142,6 +152,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         {
           message: userMessage.content,
           conversation_history: conversationHistory,
+          model: llmModel ?? undefined,
         },
         (update) => {
           if (update.stage === 'map') setReadSections(true);
@@ -155,6 +166,7 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
         content: response.message,
         sender: 'assistant',
         timestamp: new Date(response.timestamp),
+        model: response.model,
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
@@ -419,7 +431,15 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
                       message.sender === 'user' ? 'text-primary-100' : 'text-gray-500'
                     }`}
                   >
-                    <p className="text-xs">{formatTime(message.timestamp)}</p>
+                    <p className="text-xs">
+                      {formatTime(message.timestamp)}
+                      {message.model && (
+                        <span title="Model that wrote this answer">
+                          {' · '}
+                          {modelLabel(models?.llm, message.model)}
+                        </span>
+                      )}
+                    </p>
                     {message.sender === 'assistant' && (
                       <button
                         onClick={() => copyToClipboard(message.content, message.id)}
@@ -480,6 +500,21 @@ export const ChatInterface: React.FC<ChatInterfaceProps> = ({ entry, onClose }) 
       {/* Input */}
       {canChat ? (
         <div className="border-t border-gray-200 p-3 sm:p-4">
+          {llmChoice && (
+            <div className="mb-2 flex items-center gap-2 text-xs text-gray-600">
+              <label htmlFor="chat-model" className="font-medium">
+                Model
+              </label>
+              <ModelSelect
+                id="chat-model"
+                choice={llmChoice}
+                value={llmModel}
+                onChange={setLlmModel}
+                disabled={isLoading}
+                className="min-w-0 max-w-full rounded-control border border-gray-300 bg-white px-2 py-1 text-xs focus:border-primary-500 focus:outline-none focus:ring-primary-500 disabled:opacity-50"
+              />
+            </div>
+          )}
           <form onSubmit={handleSendMessage} className="flex items-end gap-2 sm:items-stretch">
             <textarea
               value={inputValue}
