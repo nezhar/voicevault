@@ -12,6 +12,17 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # The browser loads everything from this host only. Summaries and chat answers
+    # are written by a model over transcripts anyone may have shaped, so nothing
+    # in them may reach another server. blob: is the audio player's source; style
+    # attributes come from React, which sets them through the CSSOM.
+    # Repeated in every location that has an add_header of its own: nginx does
+    # not inherit these there.
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "same-origin" always;
+
     # Handle client-side routing
     location / {
         try_files $uri $uri/ /index.html;
@@ -89,5 +100,9 @@ server {
     location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg)$ {
         expires 1y;
         add_header Cache-Control "public, immutable";
+        add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "same-origin" always;
     }
 }
