@@ -105,9 +105,9 @@ def _entry_for(
 @router.post("/upload", response_model=EntryResponse)
 async def upload_file(
     request: Request,
-    title: str = Form(...),
+    title: str = Form(..., max_length=255),
     file: UploadFile = File(...),
-    language: str | None = Form(default=None),
+    language: str | None = Form(default=None, max_length=16),
     asr_model: str | None = Form(default=None, description=ASR_MODEL_DESCRIPTION),
     project_id: str | None = Form(default=None),
     callback_url: str | None = Form(default=None, description=CALLBACK_URL_DESCRIPTION),
@@ -249,8 +249,8 @@ async def create_from_transcript(
 @router.get("/", response_model=EntryList)
 async def get_entries(
     request: Request,
-    page: int = 1,
-    per_page: int = 12,
+    page: int = Query(default=1, ge=1, le=1_000_000),
+    per_page: int = Query(default=12, ge=1, le=100),
     search: str | None = None,
     archived: bool = False,
     project_id: str | None = None,
