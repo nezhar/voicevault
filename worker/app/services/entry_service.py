@@ -1,6 +1,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import or_, select, update
 from datetime import datetime, timedelta
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 import json
@@ -45,8 +46,13 @@ class EntryService:
         self.db = db
         self.callbacks = callback_dispatcher or callbacks
 
-    async def fetch_new_entries_for_download(self, limit: int = None) -> list[Entry]:
-        """Fetch NEW entries with URLs for download processing"""
+    async def fetch_new_entries_for_download(
+        self,
+        limit: int = None,
+        skip_entries: Collection[UUID] = (),
+        skip_owners: Collection[UUID] = (),
+    ) -> list[Entry]:
+        """Fetch NEW entries with URLs for download processing, oldest first"""
 
         if limit is None:
             limit = settings.batch_size
@@ -58,6 +64,8 @@ class EntryService:
                 _due(),
                 Entry.source_type == SourceType.URL,
                 Entry.source_url.isnot(None),
+                Entry.id.notin_(skip_entries),
+                or_(Entry.user_id.is_(None), Entry.user_id.notin_(skip_owners)),
             )
             .order_by(Entry.created_at)
             .limit(limit)
@@ -66,7 +74,7 @@ class EntryService:
         result = await self.db.execute(query)
         entries = result.scalars().all()
 
-        logger.info(f"Fetched {len(entries)} NEW URL entries for download")
+        logger.debug(f"Fetched {len(entries)} NEW URL entries for download")
         return list(entries)
 
     async def fetch_new_uploads_for_processing(self, limit: int = None) -> list[Entry]:

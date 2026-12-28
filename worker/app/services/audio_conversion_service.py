@@ -68,8 +68,9 @@ class AudioConversionService:
             mp3_filename = f"{entry_id}.mp3"
             s3_key = self.s3_service.generate_s3_key(entry_id, mp3_filename)
 
-            # Upload converted MP3 to S3
-            upload_success = self.s3_service.upload_file_from_path(
+            # Upload converted MP3 to S3, off the event loop: other downloads run on it
+            upload_success = await asyncio.to_thread(
+                self.s3_service.upload_file_from_path,
                 temp_output_path,
                 s3_key,
                 content_type="audio/mpeg",

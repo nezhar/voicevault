@@ -1,4 +1,4 @@
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 from app.core.model_options import parse_model_options
@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     max_retries: int = 3
     retry_delay: int = 60
     batch_size: int = 5  # number of entries to process per cycle
+    # URL imports downloaded at the same time, and the seconds one may take
+    download_concurrency: int = Field(default=4, ge=1)
+    download_timeout: int = Field(default=3600, gt=0)
 
     # File Storage
     download_dir: str = "downloads"
