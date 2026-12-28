@@ -22,10 +22,10 @@ from app.models.entry import EntryStatus, SourceType
 from app.services.callback_service import (
     CallbackDispatcher,
     build_event,
-    is_public_address,
     sign,
 )
 from app.services.entry_service import EntryService
+from app.services.public_network import is_public_address
 
 logger.remove()
 

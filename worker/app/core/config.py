@@ -56,6 +56,11 @@ class Settings(BaseSettings):
         "soundcloud.com",
     ]
 
+    # URL imports: by default only hosts with public addresses are contacted, so
+    # someone who may import cannot make the worker fetch from services on its own
+    # network. Allow it to import from a media server there.
+    download_allow_private_networks: bool = False
+
     # ASR Configuration
     asr_provider: ASRProvider = ASRProvider.GROQ
     # Model name as the provider expects it; unset uses the provider's default

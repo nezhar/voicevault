@@ -2,6 +2,8 @@ import os
 import asyncio
 from pathlib import Path
 from urllib.parse import urlparse
+from urllib.request import getproxies
+from contextlib import asynccontextmanager, nullcontext
 import httpx
 import yt_dlp
 from loguru import logger
@@ -9,6 +11,15 @@ from loguru import logger
 from app.core.config import settings
 from app.services.s3_service import S3Service
 from app.services.audio_conversion_service import AudioConversionService
+from app.services.public_network import (
+    AddressRefused,
+    Resolver,
+    checked_targets,
+    public_addresses_only,
+    resolve_host,
+)
+
+MAX_REDIRECTS = 10
 
 DIRECT_FILE_EXTENSIONS = {
     ".mp3",
@@ -34,20 +45,19 @@ class DownloadService:
         self.download_dir.mkdir(exist_ok=True)
         self.s3_service = S3Service()
         self.conversion_service = AudioConversionService()
+        # Replaced in tests
+        self.transport: httpx.AsyncBaseTransport | None = None
+        self.resolver: Resolver = resolve_host
 
     def _is_supported_url(self, url: str) -> bool:
         """Check if URL is from supported domains"""
 
         try:
-            parsed = urlparse(url)
-            domain = parsed.netloc.lower()
-
-            # Remove www. prefix if present
-            if domain.startswith("www."):
-                domain = domain[4:]
-
+            # hostname, unlike netloc, leaves out user:password@ and the port
+            host = (urlparse(url).hostname or "").rstrip(".")
             return any(
-                supported in domain for supported in settings.supported_url_domains
+                host == domain or host.endswith(f".{domain}")
+                for domain in map(str.lower, settings.supported_url_domains)
             )
 
         except Exception as e:
@@ -63,6 +73,46 @@ class DownloadService:
         except Exception:
             return False
 
+    @asynccontextmanager
+    async def _open(self, client: httpx.AsyncClient, method: str, url: str):
+        """Request a URL and yield the open response, following redirects.
+
+        Redirects are followed here and not by httpx, so the address of every
+        hop is checked before it is contacted.
+        """
+
+        for _ in range(MAX_REDIRECTS + 1):
+            targets = await checked_targets(
+                url,
+                self.resolver,
+                allow_private=settings.download_allow_private_networks,
+            )
+            response = await self._send(client, method, targets)
+            try:
+                if not response.has_redirect_location:
+                    yield response
+                    return
+                url = str(httpx.URL(url).join(response.headers["location"]))
+            finally:
+                await response.aclose()
+        raise AddressRefused("the URL redirects too often")
+
+    @staticmethod
+    async def _send(client, method, targets) -> httpx.Response:
+        for position, (target, headers, extensions) in enumerate(targets, start=1):
+            request = client.build_request(
+                method,
+                target,
+                headers=headers,
+                extensions=extensions,
+            )
+            try:
+                return await client.send(request, stream=True)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                # The next checked address, e.g. IPv4 after an unreachable IPv6 one
+                if position == len(targets):
+                    raise
+
     async def _download_direct_file(
         self,
         url: str,
@@ -70,22 +120,33 @@ class DownloadService:
     ) -> tuple[bool, tuple[str, str] | None, str | None]:
         """Download a direct file URL using httpx"""
         try:
-            async with httpx.AsyncClient(follow_redirects=True, timeout=300) as client:
+            async with httpx.AsyncClient(
+                transport=self.transport,
+                follow_redirects=False,
+                timeout=httpx.Timeout(300, connect=15),
+                # Connections are pooled by address, and a pinned address may
+                # serve several hosts: never reuse one that was opened for another.
+                limits=httpx.Limits(max_keepalive_connections=0),
+                # A proxy (HTTP_PROXY/HTTPS_PROXY) would connect to an address
+                # this worker never checked.
+                trust_env=settings.download_allow_private_networks,
+            ) as client:
                 # Try HEAD first to check size before downloading
                 try:
-                    head = await client.head(url)
-                    content_length = head.headers.get("content-length")
-                    if (
-                        content_length
-                        and int(content_length) > settings.max_upload_size
-                    ):
-                        return (
-                            False,
-                            None,
-                            f"File too large: {content_length} bytes (max: {settings.max_upload_size} bytes)",
-                        )
-                except Exception:
-                    pass  # HEAD not supported - proceed with GET
+                    async with self._open(client, "HEAD", url) as head:
+                        content_length = head.headers.get("content-length")
+                except (httpx.HTTPError, OSError):
+                    content_length = None  # HEAD not supported - proceed with GET
+                if (
+                    content_length
+                    and content_length.isdigit()
+                    and int(content_length) > settings.max_upload_size
+                ):
+                    return (
+                        False,
+                        None,
+                        f"File too large: {content_length} bytes (max: {settings.max_upload_size} bytes)",
+                    )
 
                 # Determine filename from URL path
                 parsed = urlparse(url)
@@ -94,7 +155,7 @@ class DownloadService:
                 local_path = self.download_dir / f"{entry_id}{ext}"
 
                 total_size = 0
-                async with client.stream("GET", url) as response:
+                async with self._open(client, "GET", url) as response:
                     response.raise_for_status()
                     with open(local_path, "wb") as f:
                         async for chunk in response.aiter_bytes(chunk_size=65536):
@@ -113,6 +174,9 @@ class DownloadService:
                 )
                 return True, (str(local_path), filename), None
 
+        except AddressRefused as e:
+            # "Invalid URL" makes it a permanent error, see is_permanent_error
+            return False, None, f"Invalid URL: {e}"
         except httpx.HTTPStatusError as e:
             return False, None, f"HTTP error downloading file: {e.response.status_code}"
         except Exception as e:
@@ -267,6 +331,18 @@ class DownloadService:
             logger.error(f"Entry {entry_id}: {error_msg}")
             return False, None, error_msg
 
+    @staticmethod
+    def _address_guard():
+        """A supported site may still redirect or link to another host.
+
+        Behind a proxy the proxy makes the connections, and it is usually on a
+        private address itself.
+        """
+
+        if settings.download_allow_private_networks or getproxies():
+            return nullcontext()
+        return public_addresses_only()
+
     def _download_sync(
         self,
         url: str,
@@ -276,7 +352,7 @@ class DownloadService:
         """Synchronous download function to run in executor"""
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with self._address_guard(), yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 # Extract info first to get filename
                 info = ydl.extract_info(url, download=False)
 
@@ -385,6 +461,7 @@ class DownloadService:
             "Video unavailable",
             "This video is not available",
             "Invalid URL",
+            "is not a public address",
             "File too large",
             "Unsupported file format",
             "Sign in to confirm you're not a bot",  # YouTube auth error

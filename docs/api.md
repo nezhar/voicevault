@@ -117,6 +117,9 @@ curl --fail-with-body -T meeting.mp3 \
 `POST /api/entries/url`
 
 Submit a URL for download and transcription (YouTube, Vimeo, SoundCloud, direct links).
+The host must have a public address, also after redirects; otherwise the entry ends in
+`ERROR`. `DOWNLOAD_ALLOW_PRIVATE_NETWORKS=true` on the download worker allows hosts on
+your own network.
 
 **Request:**
 ```json

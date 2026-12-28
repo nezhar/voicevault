@@ -179,8 +179,6 @@ async def create_from_url(
     if not entry_data.source_url:
         raise HTTPException(status_code=400, detail="source_url is required")
 
-    # TODO: Validate URL and check if it's from supported services
-
     require_capability(
         request,
         db,
