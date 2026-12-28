@@ -110,10 +110,9 @@ class WorkerService:
             error_msg = f"Error downloading entry {entry.id}: {str(e)}"
             logger.error(error_msg)
 
-            # Mark entry as NEW with error message for retry
-            await entry_service.update_entry_status(
+            # Queue the entry again, unless it has used up its retries
+            await entry_service.retry_or_fail(
                 entry.id,
-                EntryStatus.NEW,
                 error_message=error_msg,
             )
 
@@ -256,11 +255,10 @@ class WorkerService:
                         f"Entry {entry.id} permanent transcription error: {error_msg}",
                     )
                 else:
-                    # Temporary error - mark as NEW for retry
-                    await entry_service.update_entry_status(
+                    # Temporary error - retry, up to MAX_RETRIES times
+                    await entry_service.retry_or_fail(
                         entry.id,
-                        EntryStatus.NEW,
-                        error_message=error_msg or "Transcription failed (will retry)",
+                        error_message=error_msg or "Transcription failed",
                     )
                     logger.warning(
                         f"Entry {entry.id} temporary transcription error: {error_msg}",
@@ -278,10 +276,9 @@ class WorkerService:
                     error_message=error_msg,
                 )
             else:
-                # Mark entry as NEW with error message for retry
-                await entry_service.update_entry_status(
+                # Queue the entry again, unless it has used up its retries
+                await entry_service.retry_or_fail(
                     entry.id,
-                    EntryStatus.NEW,
                     error_message=error_msg,
                 )
 
@@ -293,9 +290,8 @@ class WorkerService:
         """Process URL entry by downloading the content"""
 
         if not entry.source_url:
-            await entry_service.update_entry_status(
+            await entry_service.retry_or_fail(
                 entry.id,
-                EntryStatus.NEW,
                 error_message="Missing source URL",
             )
             return False
@@ -357,11 +353,10 @@ class WorkerService:
                         f"Entry {entry.id} permanent download error: {error_msg}",
                     )
             else:
-                # Temporary error - mark as NEW for retry
-                await entry_service.update_entry_status(
+                # Temporary error - retry, up to MAX_RETRIES times
+                await entry_service.retry_or_fail(
                     entry.id,
-                    EntryStatus.NEW,
-                    error_message=error_msg or "Download failed (will retry)",
+                    error_message=error_msg or "Download failed",
                 )
                 logger.warning(
                     f"Entry {entry.id} temporary download error: {error_msg}",

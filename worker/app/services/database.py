@@ -77,6 +77,14 @@ def ensure_entry_schema() -> None:
             text("ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)"),
         )
 
+    if "failed_attempts" not in columns:
+        statements.append(
+            text(
+                "ALTER TABLE entries ADD COLUMN failed_attempts INTEGER NOT NULL "
+                "DEFAULT 0",
+            ),
+        )
+
     for column, ddl in (
         ("asr_model", "VARCHAR(255)"),
         ("transcription_provider", "VARCHAR(50)"),

@@ -187,6 +187,7 @@ class EntryService:
             # Back in a worker's queue: the transcript it produces replaces the
             # edited one, so the edits must not be applied to it.
             forget_edits(self.db, entry)
+            entry.failed_attempts = 0
         self.db.commit()
         self.db.refresh(entry)
 
@@ -240,6 +241,7 @@ class EntryService:
         entry.duration_seconds = None
         entry.word_count = None
         entry.error_message = None
+        entry.failed_attempts = 0
         entry.status = EntryStatus.IN_PROGRESS
         # The new transcript gets its automatic summary like a new entry would.
         entry.summary_pending = settings.summary_on_ready

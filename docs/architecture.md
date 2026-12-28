@@ -72,7 +72,7 @@ NEW → IN_PROGRESS → READY → COMPLETE
 - **IN_PROGRESS** — audio downloaded and stored, queued for ASR
 - **READY** — transcript available, entry can be chatted with
 - **COMPLETE** — user has marked the entry as finished
-- **ERROR** — processing failed; the `error_message` field contains details
+- **ERROR** — processing failed; the `error_message` field contains details. After a temporary error an entry goes back to **NEW** and is retried, up to `MAX_RETRIES` times
 
 ## Processing Sequence
 

@@ -102,6 +102,14 @@ def ensure_entry_schema() -> None:
             ),
         )
 
+    if "failed_attempts" not in columns:
+        statements.append(
+            text(
+                "ALTER TABLE entries ADD COLUMN failed_attempts INTEGER NOT NULL "
+                "DEFAULT 0",
+            ),
+        )
+
     for column in _ORIGINAL_TRANSCRIPT_COLUMNS:
         if column not in columns:
             statements.append(text(f"ALTER TABLE entries ADD COLUMN {column} TEXT"))

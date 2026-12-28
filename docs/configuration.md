@@ -640,6 +640,8 @@ S3_ENDPOINT_URL=https://ewr1.vultrobjects.com
 |----------|---------|-------------|
 | `PROCESSING_TIMEOUT` | `3600` | Worker processing timeout in seconds |
 | `WORKER_INTERVAL` | `10` | Seconds between worker poll cycles |
+| `MAX_RETRIES` | `3` | How often the workers retry an entry after a temporary error, such as an unreachable ASR server. Then it ends in `ERROR`. `0` means no retries. Downloads and transcriptions of an entry share the count; retranscribing it, or setting its status back to `NEW` or `IN_PROGRESS`, starts it again from zero. |
+| `RETRY_DELAY` | `60` | Seconds to wait, at least, before each retry. With the defaults an entry survives an outage of about three minutes; raise either value to cover longer ones. |
 | `BATCH_SIZE` | `5` | Entries processed per worker cycle |
 | `MAX_UPLOAD_SIZE` | `2147483648` | Maximum size (bytes) of an uploaded file or downloaded URL media (default 2 GB). Read by the API, both workers and the `ui` container, whose nginx sets `client_max_body_size` from it (plus 1 MiB for the multipart form), so changing it in `.env` is enough with the compose files. A reverse proxy of your own in front of VoiceVault (such as [nginx-proxy.conf](nginx-proxy.conf)) has its own limit, which must be at least as large. |
 | `MAX_FILE_SIZE` | `26214400` | Upload limit (bytes) for the Groq ASR API (default 25 MB). `ASR_MAX_FILE_SIZE` takes precedence; see [ASR provider](#asr-provider). |
