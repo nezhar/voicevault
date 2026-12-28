@@ -173,12 +173,20 @@ class CallbackFields(BaseModel):
 
 
 class EntryCreate(AsrModelField, CallbackFields):
-    title: str
+    title: str = Field(..., max_length=255)
     source_url: HttpUrl | None = None
     language: str | None = Field(default=None, max_length=16)
     project_id: UUID | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("source_url")
+    @classmethod
+    def _source_url_fits(cls, value: HttpUrl | None) -> HttpUrl | None:
+        # As it is stored: with special characters percent-encoded
+        if value is not None and len(str(value)) > 1024:
+            raise ValueError("source_url must be at most 1024 characters")
+        return value
 
     @field_validator("language", mode="before")
     @classmethod
@@ -187,7 +195,7 @@ class EntryCreate(AsrModelField, CallbackFields):
 
 
 class EntryTranscriptCreate(BaseModel):
-    title: str
+    title: str = Field(..., max_length=255)
     transcript: str = Field(..., min_length=1)
     language: str | None = Field(default=None, max_length=16)
     project_id: UUID | None = None

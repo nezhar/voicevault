@@ -228,7 +228,7 @@ apply as usual.
 
 Returns all entries, newest first.
 
-**Query params:** `page` (default 1), `per_page` (default 12), `search` (optional), `archived` (default false).
+**Query params:** `page` (default 1), `per_page` (1–100, default 12), `search` (optional), `archived` (default false).
 
 **Response:** Paginated object:
 ```json
