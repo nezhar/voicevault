@@ -221,7 +221,8 @@ ROUTE_POLICY: dict[tuple[str, str], Rule] = {
     ("DELETE", "/api/projects/{project_id}"): C.PROJECTS_MANAGE,
     ("POST", "/api/projects/{project_id}/members"): C.PROJECTS_MANAGE,
     ("PUT", "/api/projects/{project_id}/members/{user_id}"): C.PROJECTS_MANAGE,
-    # Leaving a project is open; removing others is checked in the route.
+    # Leaving a project is open to a person; removing others, and leaving with a
+    # token, is checked in the route.
     ("DELETE", "/api/projects/{project_id}/members/{user_id}"): Marker.OPEN,
     ("POST", "/api/projects/{project_id}/groups"): C.PROJECTS_MANAGE,
     ("PUT", "/api/projects/{project_id}/groups/{group_id}"): C.PROJECTS_MANAGE,

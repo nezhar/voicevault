@@ -103,8 +103,9 @@ Authorization: Bearer vvpat_<secret>
 ```
 
 A token carries capabilities from the table above - only ones its owner holds -
-and can be limited to some projects (`project_ids`; a limited token cannot
-reach the owner's private entries). On every request it is cut down to what
+and can be limited to some projects (`project_ids`; a limited token reaches
+neither the owner's private entries nor any other project, which answers `404`
+and is missing from the project list). On every request it is cut down to what
 its owner holds **now**: taking a capability from a user, or from their group,
 takes it from their tokens on the next request. Entry ownership and project
 membership rules apply as for the owner.
@@ -116,7 +117,7 @@ existed, and tokens created with them were converted on upgrade:
 |---|---|
 | `entries:read` | `entries.view`, `entries.chat`, `entries.export` |
 | `entries:write` | `entries.upload`, `entries.import_url`, `entries.import_transcript`, `entries.edit`, `entries.delete`, `entries.summarize` |
-| `projects:read` | none needed: listing and reading own projects is open to every token |
+| `projects:read` | none needed: listing and reading own projects is open to every token, within its `project_ids` |
 | `projects:write` | `projects.create`, `projects.manage` |
 | `templates:read` | `templates.use` |
 | `templates:write` | `templates.manage` |

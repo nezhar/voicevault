@@ -18,6 +18,7 @@ from app.models.schemas import (
     ProjectPreviewResponse,
 )
 from app.services.access_request_service import AlreadyMemberError
+from permission_stubs import stub_permissions
 
 
 def make_user(user_id=None):
@@ -194,7 +195,12 @@ class ListProjectsBadgeTests(IsolatedAsyncioTestCase):
         ]
         request_service_mock.return_value.pending_counts.return_value = {owned.id: 4}
 
-        result = await project_routes.list_projects(MagicMock(), make_user())
+        stub_permissions(self)
+        result = await project_routes.list_projects(
+            SimpleNamespace(state=SimpleNamespace()),
+            MagicMock(),
+            make_user(),
+        )
 
         self.assertEqual(result[0].pending_request_count, 4)
         self.assertEqual(result[1].pending_request_count, 0)

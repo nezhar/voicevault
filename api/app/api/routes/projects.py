@@ -34,7 +34,7 @@ from app.services.access_request_service import (
 )
 from app.services.authz import get_membership, require_project_role
 from app.services.group_service import GroupService
-from app.services.permission_service import require_capability
+from app.services.permission_service import current_effective, require_capability
 from app.services.project_service import LastOwnerError, ProjectService
 
 router = APIRouter()
@@ -122,10 +122,16 @@ async def create_project(
 
 @router.get("/", response_model=list[ProjectResponse])
 async def list_projects(
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    items = ProjectService(db).list_for_user(current_user)
+    effective = current_effective(request, db, current_user)
+    items = [
+        item
+        for item in ProjectService(db).list_for_user(current_user)
+        if effective.in_scope(item["project"].id)
+    ]
     owned_ids = [
         item["project"].id for item in items if item["role"] == ProjectRole.OWNER
     ]
@@ -322,6 +328,15 @@ async def remove_member(
         membership = get_membership(db, project.id, current_user.id)
         if not membership:
             raise HTTPException(status_code=404, detail="Project not found")
+        # A person may always leave; a token only when it may manage members
+        if getattr(request.state, "pat", None) is not None:
+            require_capability(
+                request,
+                db,
+                current_user,
+                Capability.PROJECTS_MANAGE,
+                project.id,
+            )
         if membership.direct is None:
             raise HTTPException(
                 status_code=409,
