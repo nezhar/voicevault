@@ -1,5 +1,6 @@
 import os
 import asyncio
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 import httpx
@@ -146,6 +147,7 @@ class DownloadService:
             "sleep_interval": 1,
             "max_sleep_interval": 5,
             "sleep_interval_requests": 1,
+            "progress_hooks": [self._stop_after_timeout()],
         }
 
         # Add cookie support if available
@@ -155,6 +157,22 @@ class DownloadService:
             logger.info(f"Using cookie file for entry {entry_id}")
 
         return opts
+
+    @staticmethod
+    def _stop_after_timeout():
+        """Ends a yt-dlp download that download_from_url has given up on.
+
+        Its thread cannot be cancelled from outside, but yt-dlp calls the hook
+        for every block it receives.
+        """
+
+        deadline = time.monotonic() + settings.download_timeout
+
+        def hook(progress):
+            if time.monotonic() > deadline:
+                raise yt_dlp.utils.DownloadCancelled("DOWNLOAD_TIMEOUT reached")
+
+        return hook
 
     async def download_from_url(
         self,
@@ -172,31 +190,37 @@ class DownloadService:
         # Clean up any leftover .part files from previous failed downloads
         self.cleanup_part_files(entry_id)
 
+        timeout = asyncio.timeout(settings.download_timeout)
         try:
-            if self._is_direct_file_url(url):
-                # Direct file URL – download via HTTP without yt-dlp
-                logger.info(
-                    f"Entry {entry_id}: Direct file URL detected, downloading via HTTP",
-                )
-                success, local_file_info, error_msg = await self._download_direct_file(
-                    url,
-                    entry_id,
-                )
-            elif self._is_supported_url(url):
-                # Platform URL (YouTube, Vimeo, …) – use yt-dlp
-                ydl_opts = self._get_ydl_opts(entry_id)
-                loop = asyncio.get_event_loop()
-                success, local_file_info, error_msg = await loop.run_in_executor(
-                    None,
-                    self._download_sync,
-                    url,
-                    ydl_opts,
-                    entry_id,
-                )
-            else:
-                error_msg = f"Unsupported URL. Supported platforms: {', '.join(settings.supported_url_domains)}. Direct audio/video file URLs (e.g. .mp3, .mp4) are also accepted."
-                logger.warning(f"Entry {entry_id}: {error_msg}")
-                return False, None, error_msg
+            async with timeout:
+                if self._is_direct_file_url(url):
+                    # Direct file URL – download via HTTP without yt-dlp
+                    logger.info(
+                        f"Entry {entry_id}: Direct file URL detected, downloading via HTTP",
+                    )
+                    (
+                        success,
+                        local_file_info,
+                        error_msg,
+                    ) = await self._download_direct_file(
+                        url,
+                        entry_id,
+                    )
+                elif self._is_supported_url(url):
+                    # Platform URL (YouTube, Vimeo, …) – use yt-dlp
+                    ydl_opts = self._get_ydl_opts(entry_id)
+                    loop = asyncio.get_event_loop()
+                    success, local_file_info, error_msg = await loop.run_in_executor(
+                        None,
+                        self._download_sync,
+                        url,
+                        ydl_opts,
+                        entry_id,
+                    )
+                else:
+                    error_msg = f"Unsupported URL. Supported platforms: {', '.join(settings.supported_url_domains)}. Direct audio/video file URLs (e.g. .mp3, .mp4) are also accepted."
+                    logger.warning(f"Entry {entry_id}: {error_msg}")
+                    return False, None, error_msg
 
             if success and local_file_info:
                 local_file_path, filename = local_file_info
@@ -263,6 +287,13 @@ class DownloadService:
                 return False, None, error_msg
 
         except Exception as e:
+            if timeout.expired():
+                error_msg = (
+                    f"The download took longer than {settings.download_timeout} "
+                    "seconds (DOWNLOAD_TIMEOUT)"
+                )
+                logger.warning(f"Entry {entry_id}: {error_msg}")
+                return False, None, error_msg
             error_msg = f"Unexpected download error: {str(e)}"
             logger.error(f"Entry {entry_id}: {error_msg}")
             return False, None, error_msg
@@ -388,6 +419,7 @@ class DownloadService:
             "File too large",
             "Unsupported file format",
             "Sign in to confirm you're not a bot",  # YouTube auth error
+            "DOWNLOAD_TIMEOUT",  # A retry would take as long again
         ]
 
         return any(

@@ -1,4 +1,7 @@
 import asyncio
+from collections import Counter
+from uuid import UUID
+
 from loguru import logger
 
 from app.models.entry import Entry, EntryStatus
@@ -17,6 +20,8 @@ class WorkerService:
         )
         self.is_running = False
         self.mode = settings.worker_mode
+        # Running downloads by entry, with the entry's owner
+        self.downloads: dict[UUID, tuple[asyncio.Task, UUID | None]] = {}
 
     async def start(self):
         """Start the worker processing loop"""
@@ -40,6 +45,9 @@ class WorkerService:
                 logger.error(f"Error in worker loop: {str(e)}")
                 await asyncio.sleep(settings.worker_interval)
 
+        if self.downloads:
+            logger.info(f"Finishing {len(self.downloads)} running download(s)")
+            await asyncio.gather(*(task for task, _ in self.downloads.values()))
         logger.info("Worker service stopped")
 
     def stop(self):
@@ -47,26 +55,48 @@ class WorkerService:
         self.is_running = False
 
     async def process_download_entries(self):
-        """Process entries for download (DOWNLOAD worker mode)"""
+        """Queue uploads and start downloads (DOWNLOAD worker mode)
+
+        Downloads run in the background, up to DOWNLOAD_CONCURRENCY at a time, so
+        a slow one holds up neither uploads nor other imports.
+        """
 
         async with AsyncSessionLocal() as db:
             entry_service = EntryService(db)
 
-            # Process URL entries that need downloading
-            url_entries = await entry_service.fetch_new_entries_for_download()
-
             # Move upload entries to IN_PROGRESS
             await entry_service.fetch_new_uploads_for_processing()
 
-            if not url_entries:
-                logger.debug("No URL entries to download")
-                return
+            while len(self.downloads) < settings.download_concurrency:
+                entries = await entry_service.fetch_new_entries_for_download(
+                    limit=1,
+                    skip_entries=list(self.downloads),
+                    skip_owners=self._owners_at_their_limit(),
+                )
+                if not entries:
+                    break
+                entry = entries[0]
+                task = asyncio.create_task(self._download(entry))
+                self.downloads[entry.id] = (task, entry.user_id)
 
-            logger.info(f"Processing {len(url_entries)} URL entries for download")
+    def _owners_at_their_limit(self) -> list[UUID]:
+        """Users who may not start another download now.
 
-            # Process each entry
-            for entry in url_entries:
-                await self.process_download_entry(entry, entry_service)
+        One slot stays free for everybody else, however many URLs a user queues.
+        """
+
+        limit = max(1, settings.download_concurrency - 1)
+        running = Counter(owner for _, owner in self.downloads.values() if owner)
+        return [owner for owner, count in running.items() if count >= limit]
+
+    async def _download(self, entry: Entry) -> None:
+        try:
+            async with AsyncSessionLocal() as db:
+                await self.process_download_entry(entry, EntryService(db))
+        except Exception as e:
+            logger.error(f"Download of entry {entry.id} stopped: {str(e)}")
+        finally:
+            self.downloads.pop(entry.id, None)
 
     async def process_asr_entries(self):
         """Process entries for ASR (ASR worker mode)"""
