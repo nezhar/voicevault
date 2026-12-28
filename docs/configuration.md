@@ -45,6 +45,19 @@ Only one process backfills at a time: the pass takes a PostgreSQL advisory
 lock, so extra API replicas log that they skipped it rather than repeating the
 same S3 requests.
 
+### Recordings left behind by deleted entries
+
+Deleting an entry deletes its recording. Versions before December 2026 left the
+file in the bucket; this lists such files, and deletes them with `--delete`:
+
+```bash
+docker compose exec api python -m app.scripts.delete_orphaned_recordings
+docker compose exec api python -m app.scripts.delete_orphaned_recordings --delete
+```
+
+It compares the bucket with the entries in this installation's database, so do not
+use `--delete` on a bucket that another VoiceVault installation shares.
+
 ### Admin dashboard access
 
 Who reaches the read-only `/admin` dashboard and the `/api/admin` endpoints

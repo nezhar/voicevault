@@ -320,6 +320,13 @@ class WorkerService:
                 file_size_bytes=file_size_bytes,
             )
 
+            if await entry_service.get_entry_by_id(entry.id) is None:
+                # Deleted while its file was downloading: the API could not know
+                # about this recording, so it has to go here.
+                self.download_service.s3_service.delete_file(s3_key)
+                logger.info(f"Entry {entry.id} was deleted during its download")
+                return False
+
             # Mark as IN_PROGRESS for ASR processing (not READY)
             await entry_service.update_entry_status(
                 entry.id,

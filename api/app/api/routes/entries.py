@@ -45,7 +45,7 @@ from app.models.schemas import (
     TranscriptLineUpdate,
     _normalize_language,
 )
-from app.services.entry_service import EntryService
+from app.services.entry_service import EntryService, RecordingNotDeleted
 from app.services.s3_service import S3Service
 from app.services.chat_service import ChatService
 from app.services.system_prompt_service import SystemPromptService
@@ -573,7 +573,7 @@ async def delete_entry(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Delete entry and associated file"""
+    """Delete an entry and its recording; 503 keeps both when storage is unavailable"""
 
     _entry_for(
         request,
@@ -585,7 +585,14 @@ async def delete_entry(
     )
 
     entry_service = EntryService(db)
-    success = entry_service.delete_entry(entry_id)
+    try:
+        success = await run_in_threadpool(entry_service.delete_entry, entry_id)
+    except RecordingNotDeleted:
+        raise HTTPException(
+            status_code=503,
+            detail="The recording could not be deleted from storage, so the entry "
+            "was kept. Try again later.",
+        ) from None
 
     if not success:
         raise HTTPException(status_code=404, detail="Entry not found")

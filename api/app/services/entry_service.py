@@ -1,14 +1,18 @@
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from uuid import UUID
-import os
 
 from app.core.config import settings
 from app.models.entry import Entry, EntryStatus, SourceType
 from app.models.user import User
 from app.services.authz import viewable_entries_filter
 from app.services.entry_metrics import count_words
+from app.services.s3_service import S3Service
 from app.services.transcript_edit_service import forget_edits
+
+
+class RecordingNotDeleted(Exception):
+    """Storage did not delete an entry's recording, so the entry was kept."""
 
 
 class EntryService:
@@ -308,20 +312,25 @@ class EntryService:
         return entry
 
     def delete_entry(self, entry_id: UUID) -> bool:
-        """Delete entry and associated file"""
+        """Delete an entry and its recording.
+
+        The recording goes first: when storage refuses, RecordingNotDeleted is
+        raised and the entry stays, so it can be deleted again instead of leaving
+        audio behind that nobody can find.
+        """
 
         entry = self.get_entry(entry_id)
         if not entry:
             return False
 
-        # Delete associated file if it exists
-        if entry.file_path and os.path.exists(entry.file_path):
+        if entry.file_path:
             try:
-                os.remove(entry.file_path)
-            except OSError:
-                pass  # File might be in use or already deleted
+                deleted = S3Service().delete_file(entry.file_path)
+            except Exception:  # storage unreachable; S3Service has logged why
+                deleted = False
+            if not deleted:
+                raise RecordingNotDeleted(entry.file_path)
 
-        # Delete database entry
         self.db.delete(entry)
         self.db.commit()
 
