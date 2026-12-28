@@ -267,6 +267,7 @@ class Settings(BaseSettings):
         "flac",
         "aac",
         "ogg",
+        "opus",
         "wma",
     ]
     supported_video_formats: list[str] = [
