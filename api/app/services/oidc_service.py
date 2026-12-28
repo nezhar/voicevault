@@ -74,6 +74,14 @@ def extract_claims(claims: dict) -> dict:
             "Check the OIDC_CLAIM_* environment variables.",
         )
 
+    if _email_unverified(claims) and not settings.oidc_allow_unverified_email:
+        raise OIDCError(
+            "email_not_verified",
+            "The identity provider reports the email address as not verified. "
+            "Verify it there, or set OIDC_ALLOW_UNVERIFIED_EMAIL=true when only "
+            "administrators can set addresses.",
+        )
+
     return {
         "issuer": issuer,
         "subject": str(subject),
@@ -81,6 +89,21 @@ def extract_claims(claims: dict) -> dict:
         "display_name": _display_name(claims),
         "groups": _groups(claims),
     }
+
+
+def _email_unverified(claims: dict) -> bool:
+    """True when the IdP says the address is not verified.
+
+    Administrators (ADMIN_EMAILS), the initial owner and invitations to projects go
+    by email, so an address its holder never proved must not sign in. Many IdPs do
+    not send email_verified at all (ADFS, Entra ID); that is no statement either
+    way. The claim is about `email` only, not about another claim used instead.
+    """
+
+    if settings.oidc_claim_email != "email":
+        return False
+    # Some IdPs send the string "false"
+    return str(claims.get("email_verified")).strip().lower() == "false"
 
 
 def _groups(claims: dict) -> list[str] | None:
