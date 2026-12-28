@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from typing import Any
 
+from loguru import logger
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
@@ -293,8 +294,37 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
+# ACCESS_TOKEN values printed in this repository: everybody knows them
+PUBLISHED_ACCESS_TOKENS = {
+    "your-secure-token-here-make-it-long-and-random",
+    "your_secure_token_here",
+    "VoiceVault2025-prod-token-x8k9m2n4p7q1",
+    "hackathon-demo-access-2025-secure-key",
+    "enterprise-voice-vault-access-token-2025",
+    "secure-token-here",
+    "your-token",
+}
+# Failed logins are logged but not limited, so the token itself has to be unguessable
+MIN_ACCESS_TOKEN_LENGTH = 20
+
+
 def validate_auth_settings() -> None:
-    """Fail fast on incomplete OIDC configuration (called on startup)."""
+    """Fail fast on an unsafe ACCESS_TOKEN or incomplete OIDC configuration
+    (called on startup)."""
+
+    if settings.effective_auth_mode == AuthMode.TOKEN:
+        token = settings.access_token or ""
+        if token in PUBLISHED_ACCESS_TOKENS:
+            raise RuntimeError(
+                "ACCESS_TOKEN is an example from the VoiceVault documentation, which "
+                "anybody can read. Set your own, e.g. from: openssl rand -hex 32",
+            )
+        if len(token) < MIN_ACCESS_TOKEN_LENGTH:
+            logger.warning(
+                "ACCESS_TOKEN has fewer than {} characters and could be guessed. "
+                "Set a longer one, e.g. from: openssl rand -hex 32",
+                MIN_ACCESS_TOKEN_LENGTH,
+            )
 
     if settings.effective_auth_mode != AuthMode.OIDC:
         return

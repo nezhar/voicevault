@@ -27,13 +27,17 @@ _UNAUTHORIZED = HTTPException(
 )
 
 
-def _log_auth_failure(request: Request, reason: str, token: str | None = None) -> None:
+def log_auth_failure(request: Request, reason: str, token: str | None = None) -> None:
     logger.warning(
-        "authentication_failed reason={} method={} path={} client_ip={} token_prefix={}",
+        "authentication_failed reason={} method={} path={} client_ip={} "
+        "forwarded_for={} token_prefix={}",
         reason,
         request.method,
         request.url.path,
+        # Behind a proxy this is the proxy; forwarded_for then names the client, but
+        # its first entries are whatever the client sent
         request.client.host if request.client else "unknown",
+        (request.headers.get("x-forwarded-for") or "")[:200] or None,
         safe_token_prefix(token) if token else None,
     )
 
@@ -153,7 +157,7 @@ def get_current_user(
         result = service.validate(provided)
         if result.failure is not None or result.token is None or result.user is None:
             reason = result.failure.value if result.failure else "invalid"
-            _log_auth_failure(request, reason, provided)
+            log_auth_failure(request, reason, provided)
             raise _UNAUTHORIZED
         _set_auth_state(request, "pat", result.token)
         _enforce_pat_permission(request, result.token, result.user, db)
@@ -169,14 +173,14 @@ def get_current_user(
     if mode == AuthMode.TOKEN:
         if not provided:
             reason = "malformed" if request.headers.get("authorization") else "missing"
-            _log_auth_failure(request, reason)
+            log_auth_failure(request, reason)
             raise _UNAUTHORIZED
         if not verify_access_token(provided):
-            _log_auth_failure(request, "invalid")
+            log_auth_failure(request, "invalid")
             raise _UNAUTHORIZED
         user = UserService(db).get_or_create_system_user()
         if not user.is_active:
-            _log_auth_failure(request, "inactive_user")
+            log_auth_failure(request, "inactive_user")
             raise _UNAUTHORIZED
         _set_auth_state(request, "legacy_token")
         return user
@@ -187,18 +191,18 @@ def get_current_user(
     # may inject its own header - but automation without a cookie still fails.
     session_id = request.cookies.get(SESSION_COOKIE_NAME)
     if not session_id:
-        _log_auth_failure(
+        log_auth_failure(
             request,
             "malformed" if request.headers.get("authorization") else "missing",
         )
         raise _UNAUTHORIZED
     auth_session = SessionService(db).get_valid_session(session_id)
     if not auth_session:
-        _log_auth_failure(request, "invalid_session")
+        log_auth_failure(request, "invalid_session")
         raise _UNAUTHORIZED
     user = db.query(User).filter(User.id == auth_session.user_id).first()
     if not user or not user.is_active:
-        _log_auth_failure(request, "inactive_user" if user else "invalid_session")
+        log_auth_failure(request, "inactive_user" if user else "invalid_session")
         raise _UNAUTHORIZED
     _set_auth_state(request, "session")
     return user

@@ -60,6 +60,32 @@ class ValidateAuthSettingsTests(TestCase):
         with patch("app.core.config.settings", settings):
             validate_auth_settings()  # must not raise
 
+    def test_published_tokens_are_refused(self):
+        root = Path(__file__).resolve().parents[2]
+        example = next(
+            line.partition("=")[2]
+            for line in (root / ".env.production").read_text().splitlines()
+            if line.startswith("ACCESS_TOKEN=")
+        )
+        for token in (example, "enterprise-voice-vault-access-token-2025"):
+            with self.subTest(token=token):
+                settings = make_settings(access_token=token)
+                with patch("app.core.config.settings", settings):
+                    with self.assertRaisesRegex(RuntimeError, "openssl rand"):
+                        validate_auth_settings()
+
+    def test_short_tokens_are_warned_about(self):
+        for token, warnings in (("short", 1), ("x" * 20, 0)):
+            settings = make_settings(access_token=token)
+            with (
+                self.subTest(token=token),
+                patch("app.core.config.settings", settings),
+                patch("app.core.config.logger") as logger,
+            ):
+                validate_auth_settings()
+                self.assertEqual(logger.warning.call_count, warnings)
+                self.assertNotIn(token, str(logger.warning.call_args_list))
+
     def test_token_mode_needs_no_oidc_variables(self):
         settings = make_settings(access_token="secret")
         with patch("app.core.config.settings", settings):
