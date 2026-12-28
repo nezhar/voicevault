@@ -402,7 +402,8 @@ Archived entries are hidden from the default list view.
 ### Delete entry
 `DELETE /api/entries/{id}`
 
-Deletes the entry and its associated S3 files.
+Deletes the entry and its recording in S3. When storage does not delete the
+recording, the answer is `503` and the entry is kept, so the request can be repeated.
 
 **Response:**
 ```json
