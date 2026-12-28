@@ -16,6 +16,7 @@ player and subtitles keep following the audio.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
@@ -363,17 +364,31 @@ def _spread(text: str, line: Line) -> list[dict[str, Any]]:
 _TOKEN = re.compile(r"\w+(?:['’-]\w+)*|[^\w\s]")
 
 
+# SequenceMatcher compares every pair of equal words, over and over: a line of a few
+# repeated words takes minutes. A correction has a few hundred such pairs; a text
+# above the limit was rewritten and counts as one change.
+_MAX_EQUAL_PAIRS = 5000
+
+
 def word_changes(before: str, after: str) -> list[dict[str, str]]:
     """The words an edit replaced, inserted or removed, as they read in each text."""
 
     old = list(_TOKEN.finditer(before))
     new = list(_TOKEN.finditer(after))
-    matcher = SequenceMatcher(
-        None,
-        [token.group() for token in old],
-        [token.group() for token in new],
-        autojunk=False,
-    )
+    old_words = [token.group() for token in old]
+    new_words = [token.group() for token in new]
+
+    counts = Counter(new_words)
+    pairs = sum(count * counts[word] for word, count in Counter(old_words).items())
+    if pairs > _MAX_EQUAL_PAIRS:
+        opcodes = _one_change(old_words, new_words)
+    else:
+        opcodes = SequenceMatcher(
+            None,
+            old_words,
+            new_words,
+            autojunk=False,
+        ).get_opcodes()
 
     def text(tokens, first, stop, source):
         return (
@@ -384,6 +399,21 @@ def word_changes(before: str, after: str) -> list[dict[str, str]]:
 
     return [
         {"from": text(old, i1, i2, before), "to": text(new, j1, j2, after)}
-        for tag, i1, i2, j1, j2 in matcher.get_opcodes()
+        for tag, i1, i2, j1, j2 in opcodes
         if tag != "equal"
     ]
+
+
+def _one_change(old: list[str], new: list[str]) -> list[tuple[str, int, int, int, int]]:
+    """Everything between the common start and the common end, as one opcode."""
+
+    if old == new:
+        return []
+    shorter = min(len(old), len(new))
+    start = 0
+    while start < shorter and old[start] == new[start]:
+        start += 1
+    end = 0
+    while end < shorter - start and old[-1 - end] == new[-1 - end]:
+        end += 1
+    return [("replace", start, len(old) - end, start, len(new) - end)]
