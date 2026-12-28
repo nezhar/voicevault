@@ -47,6 +47,8 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
                 "ALTER TABLE entries ADD COLUMN summary_pending BOOLEAN NOT NULL "
                 "DEFAULT false",
+                "ALTER TABLE entries ADD COLUMN failed_attempts INTEGER NOT NULL "
+                "DEFAULT 0",
                 "ALTER TABLE entries ADD COLUMN original_transcript TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_words TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_segments TEXT",
@@ -56,7 +58,7 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN summary_model VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 14)
+        self.assertEqual(connection.execute.call_count, 15)
 
     @patch("app.db.database.text", side_effect=lambda statement: statement)
     @patch("app.db.database.inspect")
@@ -97,6 +99,8 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN callback_secret VARCHAR(255)",
                 "ALTER TABLE entries ADD COLUMN summary_pending BOOLEAN NOT NULL "
                 "DEFAULT false",
+                "ALTER TABLE entries ADD COLUMN failed_attempts INTEGER NOT NULL "
+                "DEFAULT 0",
                 "ALTER TABLE entries ADD COLUMN original_transcript TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_words TEXT",
                 "ALTER TABLE entries ADD COLUMN original_transcript_segments TEXT",
@@ -106,7 +110,7 @@ class EntrySchemaRepairTests(TestCase):
                 "ALTER TABLE entries ADD COLUMN summary_model VARCHAR(255)",
             ],
         )
-        self.assertEqual(connection.execute.call_count, 15)
+        self.assertEqual(connection.execute.call_count, 16)
 
     @patch("app.db.database.inspect")
     def test_skips_when_all_columns_exist(self, inspect_mock):
@@ -127,6 +131,7 @@ class EntrySchemaRepairTests(TestCase):
             {"name": "callback_url"},
             {"name": "callback_secret"},
             {"name": "summary_pending"},
+            {"name": "failed_attempts"},
             {"name": "original_transcript"},
             {"name": "original_transcript_words"},
             {"name": "original_transcript_segments"},
@@ -230,6 +235,7 @@ class EntrySchemaRepairTests(TestCase):
                 "callback_url",
                 "callback_secret",
                 "summary_pending",
+                "failed_attempts",
                 "original_transcript",
                 "original_transcript_words",
                 "original_transcript_segments",

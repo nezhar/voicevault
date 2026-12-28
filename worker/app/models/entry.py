@@ -57,6 +57,9 @@ class Entry(Base):
     transcription_provider = Column(String(50), nullable=True)
     transcription_model = Column(String(255), nullable=True)
     error_message = Column(Text, nullable=True)
+    # Failed downloads and transcriptions since the entry was queued; the workers
+    # give up after MAX_RETRIES retries, and queueing it again starts from 0
+    failed_attempts = Column(Integer, nullable=False, default=0)
     # Mirrors api/app/models/entry.py — the two containers share no package.
     file_size_bytes = Column(BigInteger, nullable=True)
     duration_seconds = Column(Float, nullable=True)

@@ -1,5 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 import json
@@ -9,6 +10,16 @@ from app.models.entry import Entry, EntryStatus, SourceType
 from app.core.config import settings
 from app.services.callback_service import CallbackDispatcher, callbacks
 from app.services.entry_metrics import count_words, duration_from_segments
+
+
+def _due():
+    """Never failed, or RETRY_DELAY has passed since (updated_at)."""
+
+    return or_(
+        Entry.failed_attempts == 0,
+        Entry.updated_at <= datetime.utcnow() - timedelta(seconds=settings.retry_delay),
+    )
+
 
 # What the callback of a finished entry needs
 CALLBACK_COLUMNS = (
@@ -44,6 +55,7 @@ class EntryService:
             select(Entry)
             .where(
                 Entry.status == EntryStatus.NEW,
+                _due(),
                 Entry.source_type == SourceType.URL,
                 Entry.source_url.isnot(None),
             )
@@ -67,6 +79,7 @@ class EntryService:
             select(Entry)
             .where(
                 Entry.status == EntryStatus.NEW,
+                _due(),
                 Entry.source_type == SourceType.UPLOAD,
                 Entry.file_path.isnot(None),
             )
@@ -136,6 +149,52 @@ class EntryService:
         if status == EntryStatus.ERROR:
             await self._entry_finished(entry_id)
         return True
+
+    async def retry_or_fail(self, entry_id: UUID, error_message: str) -> bool:
+        """After a temporary error: queue the entry again, or end it in ERROR.
+
+        Downloads and transcriptions share the count, because a failed
+        transcription of a URL entry downloads it again.
+        """
+
+        try:
+            result = await self.db.execute(
+                update(Entry)
+                .where(Entry.id == entry_id)
+                .values(failed_attempts=Entry.failed_attempts + 1)
+                .returning(Entry.failed_attempts)
+                .execution_options(synchronize_session=False),
+            )
+            attempts = result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(f"Failed to count the attempt for entry {entry_id}: {e}")
+            await self.db.rollback()
+            return False
+
+        if attempts is None:
+            logger.warning(f"Entry {entry_id} no longer exists, nothing to retry")
+            await self.db.rollback()
+            return False
+
+        # update_entry_status commits the count together with the status
+        if attempts > settings.max_retries:
+            logger.error(f"Entry {entry_id} failed {attempts} times, giving up")
+            return await self.update_entry_status(
+                entry_id,
+                EntryStatus.ERROR,
+                error_message=f"{error_message} (gave up after {attempts} "
+                f"attempt{'' if attempts == 1 else 's'})",
+            )
+
+        logger.info(
+            f"Entry {entry_id} will be retried "
+            f"({attempts} of {settings.max_retries} retries)",
+        )
+        return await self.update_entry_status(
+            entry_id,
+            EntryStatus.NEW,
+            error_message=error_message,
+        )
 
     async def _entry_finished(self, entry_id: UUID) -> None:
         """Start the entry's callback, if it has one; never fails the caller."""
@@ -207,6 +266,7 @@ class EntryService:
                 "transcript": transcript,
                 "status": EntryStatus.READY,
                 "error_message": None,  # Clear any previous errors
+                "failed_attempts": 0,
                 "transcript_words": (
                     json.dumps(transcript_words, ensure_ascii=False)
                     if transcript_words

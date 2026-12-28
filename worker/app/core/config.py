@@ -29,7 +29,10 @@ class Settings(BaseSettings):
     # Worker Configuration
     worker_mode: WorkerMode = WorkerMode.DOWNLOAD
     worker_interval: int = 10  # seconds between processing cycles
+    # Retries after a temporary error before an entry ends in ERROR (0: none),
+    # and the least number of seconds before each of them
     max_retries: int = 3
+    retry_delay: int = 60
     batch_size: int = 5  # number of entries to process per cycle
 
     # File Storage
