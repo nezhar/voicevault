@@ -17,6 +17,10 @@ Services:
 - API docs: http://localhost:8000/docs
 - MinIO console: http://localhost:9001
 
+All of them listen on this machine only. To reach VoiceVault from other devices, set up
+a login (`ACCESS_TOKEN` or `AUTH_MODE=oidc`) and then `BIND_ADDRESS=0.0.0.0` for the UI
+and the API; the database and MinIO stay local.
+
 ## Production
 
 Production uses `compose.prod.yml`, which embeds code into images (no volume mounts) and expects externally managed database and S3 storage.
@@ -64,10 +68,15 @@ docker compose -f compose.prod.yml pull
 docker compose -f compose.prod.yml up -d
 ```
 
+The UI and the API listen on `127.0.0.1`, for a reverse proxy on the same server that adds
+HTTPS ([Nginx SSL Proxy Setup](nginx-setup.md)). A proxy on another machine needs
+`BIND_ADDRESS` set to an address it can reach. Docker publishes ports past the rules of
+`ufw`, so do not rely on it to close them.
+
 Check status:
 ```bash
 docker compose -f compose.prod.yml ps
-curl http://your-server:8000/health
+curl http://localhost:8000/health   # on the server
 ```
 
 ### Building and publishing custom images

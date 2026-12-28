@@ -26,6 +26,7 @@ from app.core.config import (
 )
 from app.db.database import SessionLocal, engine
 from app.scripts.backfill_entry_metrics import run_on_startup
+from app.core.local_access import LocalAccessMiddleware
 from app.services import summary_on_ready
 from app.services.oauth_service import OAuthService
 from app.services.permission_service import PermissionService
@@ -55,6 +56,12 @@ async def lifespan(app: FastAPI):
 
             validate_auth_settings()
             validate_llm_settings()
+            if settings.effective_auth_mode == AuthMode.NONE:
+                print(
+                    "⚠️  No login is set up (AUTH_MODE=none): everybody who can reach "
+                    "this API can read, change and delete every entry. Set "
+                    "ACCESS_TOKEN or AUTH_MODE=oidc unless this is for development.",
+                )
             if settings.effective_auth_mode in (AuthMode.NONE, AuthMode.TOKEN):
                 user_service = UserService(db)
                 system_user = user_service.get_or_create_system_user()
@@ -116,6 +123,8 @@ app.add_middleware(
     # Lets a cross-origin UI read the server-chosen download filename.
     expose_headers=["Content-Disposition"],
 )
+# Added last, so it sees every request first
+app.add_middleware(LocalAccessMiddleware)
 
 if settings.effective_auth_mode == AuthMode.OIDC:
     # Only used to hold state/code_verifier during the OIDC handshake

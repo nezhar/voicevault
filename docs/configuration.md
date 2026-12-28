@@ -17,6 +17,7 @@ Copy `.env.example` to `.env` and edit the values. All configuration is via envi
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `API_PORT` | `8000` | API server port |
+| `BIND_ADDRESS` | `127.0.0.1` | Address the published ports of the UI and the API listen on. `0.0.0.0` makes them reachable from other devices; set up a login first. The database and MinIO of `compose.yml` always listen on `127.0.0.1`. |
 | `ACCESS_TOKEN` | _(empty)_ | Bearer token for API auth. Leave empty to disable authentication. See [authentication.md](authentication.md). |
 | `ADMIN_EMAILS` | _(empty)_ | Comma-separated admin email addresses. Used in OIDC mode only; requires an API restart to change. |
 | `BACKFILL_METRICS_ON_STARTUP` | `true` | Fill in missing entry consumption metrics in the background at API startup. See below. |
@@ -600,7 +601,7 @@ S3_BUCKET_NAME=voicevault
 
 Port 9000 is crowded — whisper-asr-webservice (see the ASR section above),
 Portainer, and php-fpm all default to it. If startup fails with
-`failed to bind host port 0.0.0.0:9000`, find the owner and either stop it or
+`failed to bind host port 127.0.0.1:9000`, find the owner and either stop it or
 move MinIO:
 
 ```bash
