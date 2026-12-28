@@ -8,6 +8,9 @@ Every timestamp in a response is UTC and carries an explicit `Z`, e.g.
 `"2026-10-04T12:00:00Z"`. Inbound timestamps may carry any offset; they are
 converted to UTC on the way in.
 
+Request bodies are limited to 10 MB, except file uploads (`MAX_UPLOAD_SIZE`). A larger
+one is refused with `413`.
+
 ## Authentication
 
 Authentication is optional. When `ACCESS_TOKEN` is set, all API requests must include:

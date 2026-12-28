@@ -5,9 +5,9 @@ server {
     # Docker internal DNS resolver (with fallback for non-Docker environments)
     resolver ${NGINX_RESOLVER} valid=30s ipv6=off;
 
-    # Large file uploads: MAX_UPLOAD_SIZE plus room for the multipart form
-    # (docker-entrypoint.sh, default 2 GB + 1 MiB)
-    client_max_body_size ${NGINX_MAX_BODY_SIZE};
+    # Uploads have a limit of their own below; the largest other request is a
+    # pasted transcript (same limit as MAX_REQUEST_BODY in the API)
+    client_max_body_size 10M;
 
     root /usr/share/nginx/html;
     index index.html;
@@ -48,6 +48,29 @@ server {
     # Upload links stream straight to the API, which spools and checks the
     # body itself; buffering it here first would write it to disk twice.
     location ^~ /api/uploads/ {
+        # MAX_UPLOAD_SIZE plus room for the multipart form (docker-entrypoint.sh,
+        # default 2 GB + 1 MiB)
+        client_max_body_size ${NGINX_MAX_BODY_SIZE};
+        set $api_backend ${API_URL};
+        proxy_pass $api_backend$request_uri;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 600s;
+    }
+
+    # File uploads through the form: the only other large bodies. Passed on while
+    # they arrive, so the API refuses a caller without credentials before the file
+    # is stored anywhere.
+    location = /api/entries/upload {
+        client_max_body_size ${NGINX_MAX_BODY_SIZE};
         set $api_backend ${API_URL};
         proxy_pass $api_backend$request_uri;
         proxy_http_version 1.1;
@@ -73,7 +96,7 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_redirect off;
 
-        # Extended timeouts for large file uploads
+        # Chats and summaries can take minutes
         proxy_connect_timeout 60s;
         proxy_send_timeout 300s;
         proxy_read_timeout 600s;
