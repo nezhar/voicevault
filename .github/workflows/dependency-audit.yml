@@ -1,0 +1,43 @@
+name: Dependency audit
+
+# Known vulnerabilities in what the images install. Weekly, because new ones are
+# published without any change here, and whenever the dependencies change.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  pull_request:
+    paths:
+      - "api/requirements.txt"
+      - "worker/requirements.txt"
+      - "ui/package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, worker]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pip-audit
+      - run: pip-audit -r ${{ matrix.service }}/requirements.txt
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # Only what ends up in the browser; build and test tools stay out
+      - run: npm audit --omit=dev
+        working-directory: ui
