@@ -2,7 +2,22 @@ import React from 'react';
 import ReactMarkdown, { Components } from 'react-markdown';
 
 // LLM output (chat answers, summaries): compact styles that fit a bubble or a panel.
+// The text follows whatever was said or pasted into a transcript, so it must not make
+// the browser contact another server by itself: an image address could carry the
+// transcript along. Images show their description, links open only when clicked.
 const components: Components = {
+  img: ({ alt }) => <span className="italic text-gray-500">[Image{alt ? `: ${alt}` : ''}]</span>,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      title={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="underline hover:no-underline"
+    >
+      {children}
+    </a>
+  ),
   p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
   ul: ({ children }) => <ul className="mb-2 list-inside list-disc space-y-1">{children}</ul>,
   ol: ({ children }) => <ol className="mb-2 list-inside list-decimal space-y-1">{children}</ol>,
