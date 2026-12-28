@@ -21,7 +21,6 @@ import {
   PromptTemplateUpdate,
   SystemPrompt,
 } from './types';
-import 'highlight.js/styles/github.css';
 
 // Dialogs and the less used pages load on first use, which keeps the first download
 // small on mobile connections; the markdown renderer only comes with chat and templates.
