@@ -199,6 +199,10 @@ class Settings(BaseSettings):
     oidc_scopes: str = "openid profile email"
     oidc_claim_subject: str = "sub"
     oidc_claim_email: str = "email"  # ADFS: upn
+    # Refuse sign-ins whose email_verified claim is false: admins, the initial owner
+    # and project invitations go by email. Allow them only when nobody but the
+    # IdP's administrators can set an address.
+    oidc_allow_unverified_email: bool = False
     oidc_claim_name: str = "name"  # fallback when no given/family parts are present
     oidc_claim_given_name: str = "given_name"  # ADFS: firstname
     oidc_claim_family_name: str = "family_name"  # ADFS: lastname

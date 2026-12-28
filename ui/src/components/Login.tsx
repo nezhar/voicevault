@@ -9,6 +9,8 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   token_exchange_failed: 'Could not complete the sign-in with the identity provider.',
   missing_claim:
     'Sign-in succeeded but a required claim is missing. Ask your administrator to check the OIDC_CLAIM_* configuration.',
+  email_not_verified:
+    'Your email address is not verified. Verify it with your identity provider, then sign in again.',
   provisioning_failed:
     'Your account could not be created because it conflicts with an existing user. Ask your administrator to resolve the conflict.',
   account_inactive:

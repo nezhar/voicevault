@@ -85,6 +85,39 @@ class ExtractClaimsTests(TestCase):
         }
         self.assertEqual(extract_claims(claims)["display_name"], "Alice Anderson")
 
+    def test_refuses_an_unverified_email(self):
+        claims = {"iss": "https://idp.test", "sub": "u", "email": "admin@corp"}
+        for value in (False, "false", "False"):
+            with self.subTest(value=value):
+                with self.assertRaises(OIDCError) as ctx:
+                    extract_claims({**claims, "email_verified": value})
+                self.assertEqual(ctx.exception.code, "email_not_verified")
+        # Verified, or not stated by the IdP
+        for extra in ({"email_verified": True}, {"email_verified": "true"}, {}):
+            with self.subTest(extra=extra):
+                result = extract_claims({**claims, **extra})
+                self.assertEqual(result["email"], "admin@corp")
+
+    def test_an_unverified_email_can_be_allowed(self):
+        claims = {
+            "iss": "https://idp.test",
+            "sub": "u",
+            "email": "a@b",
+            "email_verified": False,
+        }
+        with patch.object(oidc_service.settings, "oidc_allow_unverified_email", True):
+            self.assertEqual(extract_claims(claims)["email"], "a@b")
+
+    @patch.object(oidc_service.settings, "oidc_claim_email", "upn")
+    def test_the_claim_says_nothing_about_another_address_claim(self):
+        claims = {
+            "iss": "https://fs.test",
+            "sub": "u",
+            "upn": "user@corp",
+            "email_verified": False,
+        }
+        self.assertEqual(extract_claims(claims)["email"], "user@corp")
+
 
 class RedirectUriTests(TestCase):
     @patch.object(oidc_service.settings, "public_base_url", "https://vv.test/")

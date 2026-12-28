@@ -65,6 +65,7 @@ OIDC_CLIENT_SECRET=
 OIDC_SCOPES=openid profile email
 OIDC_CLAIM_SUBJECT=sub         # stable, unique subject claim; ADFS: employeeID
 OIDC_CLAIM_EMAIL=email         # ADFS: upn
+OIDC_ALLOW_UNVERIFIED_EMAIL=false  # true: accept users whose email_verified claim is false
 OIDC_CLAIM_NAME=name           # fallback when the given/family claims are absent
 OIDC_CLAIM_GIVEN_NAME=given_name   # ADFS: firstname
 OIDC_CLAIM_FAMILY_NAME=family_name # ADFS: lastname
@@ -300,6 +301,7 @@ friendly message for each code:
 | `invalid_state`         | The handshake state expired or did not match (CSRF protection).   | Retry the login; ensure `SESSION_SECRET` is set and stable. |
 | `token_exchange_failed` | The token endpoint was unreachable or rejected the code.          | Check network reachability, `OIDC_CLIENT_SECRET`, and clock skew. `OIDC_DISCOVERY_URL` must be reachable **from inside the API container** — `localhost` there is the container itself; use the compose service name (e.g. `http://keycloak:8080/...`). |
 | `missing_claim`         | A required claim (`iss`, subject, or email) was absent.           | Fix the `OIDC_CLAIM_*` mapping / issuance transform rules. |
+| `email_not_verified`    | The ID token carries `email_verified: false`.                     | Verify the address at the IdP (Keycloak: *Users → the user → Email verified*). When only administrators can set addresses there, `OIDC_ALLOW_UNVERIFIED_EMAIL=true` accepts them as they are. |
 | `provisioning_failed`   | Creating the user collided with an existing one — usually the IdP account was re-created (new subject, same email). | Reconcile in the database: update the old user row's `issuer`/`subject` to the new values, or free up the email. |
 | `account_inactive`      | An administrator deactivated this account. The attempt is refused before it is recorded as a login. | Re-activate the user from the admin dashboard (`PATCH /api/admin/users/{id}/active`). |
 
