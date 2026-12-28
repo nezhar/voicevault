@@ -24,6 +24,7 @@ from app.core.config import (
     validate_auth_settings,
     validate_llm_settings,
 )
+from app.core.request_body import BodyLimitMiddleware
 from app.db.database import SessionLocal, engine
 from app.scripts.backfill_entry_metrics import run_on_startup
 from app.services import summary_on_ready
@@ -106,6 +107,9 @@ app = FastAPI(
     redoc_url="/redoc",
     lifespan=lifespan,
 )
+
+# Added before CORS, so inside it: a browser on another origin can read the 413
+app.add_middleware(BodyLimitMiddleware)
 
 app.add_middleware(
     CORSMiddleware,

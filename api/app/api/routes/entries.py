@@ -73,6 +73,7 @@ from app.core.callbacks import (
     normalize_callback,
 )
 from app.core.capabilities import Capability
+from app.core.request_body import AuthenticateFirstRoute
 from app.services.permission_service import current_effective, require_capability
 
 router = APIRouter()
@@ -102,7 +103,6 @@ def _entry_for(
     return entry
 
 
-@router.post("/upload", response_model=EntryResponse)
 async def upload_file(
     request: Request,
     title: str = Form(...),
@@ -165,6 +165,17 @@ async def upload_file(
         callback_secret=callback_secret,
     )
     return EntryResponse.from_orm(entry)
+
+
+# Not a decorator, because only add_api_route takes a route class: the file must
+# not be received before the caller is known.
+router.add_api_route(
+    "/upload",
+    upload_file,
+    methods=["POST"],
+    response_model=EntryResponse,
+    route_class_override=AuthenticateFirstRoute,
+)
 
 
 @router.post("/url", response_model=EntryResponse)
