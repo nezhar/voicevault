@@ -1,5 +1,6 @@
 import asyncio
 from loguru import logger
+from urllib.parse import urlsplit
 
 from app.models.entry import Entry, EntryStatus
 from app.services.database import AsyncSessionLocal
@@ -90,7 +91,7 @@ class WorkerService:
     async def process_download_entry(self, entry: Entry, entry_service: EntryService):
         """Process a single entry for download"""
 
-        logger.info(f"Downloading entry {entry.id}: {entry.title}")
+        logger.info(f"Downloading entry {entry.id}")
 
         try:
             # Mark entry as in progress
@@ -102,9 +103,7 @@ class WorkerService:
             if success:
                 logger.info(f"Successfully downloaded entry {entry.id}")
             else:
-                logger.warning(
-                    f"Failed to download entry {entry.id} from URL: {entry.source_url}",
-                )
+                logger.warning(f"Failed to download entry {entry.id}")
 
         except Exception as e:
             error_msg = f"Error downloading entry {entry.id}: {str(e)}"
@@ -120,7 +119,7 @@ class WorkerService:
     async def process_asr_entry(self, entry: Entry, entry_service: EntryService):
         """Process a single entry for ASR"""
 
-        logger.info(f"Transcribing entry {entry.id}: {entry.title}")
+        logger.info(f"Transcribing entry {entry.id}")
 
         try:
             if not entry.file_path:
@@ -300,7 +299,9 @@ class WorkerService:
             )
             return False
 
-        logger.info(f"Downloading from URL: {entry.source_url}")
+        # The host only: paths and queries can name the recording or carry a key
+        host = urlsplit(entry.source_url).hostname
+        logger.info(f"Entry {entry.id}: Downloading from {host}")
 
         # Download the file
         success, result, error_msg = await self.download_service.download_from_url(

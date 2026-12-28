@@ -490,9 +490,6 @@ class ASRService:
                 f"{len(combined_words) if combined_words else 0} words, "
                 f"{len(combined_segments) if combined_segments else 0} segments",
             )
-            logger.info(
-                f"Entry {entry_id}: Combined transcript preview: {combined_transcript[:200]}...",
-            )
             return True, combined_transcript, combined_words, combined_segments, None
 
         except Exception as e:
