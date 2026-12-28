@@ -12,6 +12,7 @@ from authlib.integrations.base_client.errors import MismatchingStateError, OAuth
 from app.core.auth import (
     get_current_user,
     is_admin_user,
+    log_auth_failure,
     require_oidc_mode,
     verify_access_token,
 )
@@ -52,7 +53,7 @@ class LoginResponse(BaseModel):
 
 
 @router.post("/login", response_model=LoginResponse)
-async def login(request: LoginRequest):
+async def login(data: LoginRequest, request: Request):
     """
     Simple token-based login for PoC
 
@@ -63,11 +64,12 @@ async def login(request: LoginRequest):
     if not settings.access_token:
         return LoginResponse(
             message="Authentication disabled (development mode)",
-            token=request.token,
+            token=data.token,
         )
 
     # Verify the token
-    if not verify_access_token(request.token):
+    if not verify_access_token(data.token):
+        log_auth_failure(request, "invalid", data.token)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",
@@ -75,12 +77,12 @@ async def login(request: LoginRequest):
 
     return LoginResponse(
         message="Login successful",
-        token=request.token,
+        token=data.token,
     )
 
 
 @router.post("/verify")
-async def verify_token(request: LoginRequest):
+async def verify_token(data: LoginRequest, request: Request):
     """Verify if a token is valid"""
 
     # If no access token is configured, accept any token
@@ -88,7 +90,8 @@ async def verify_token(request: LoginRequest):
         return {"valid": True, "message": "Authentication disabled"}
 
     # Verify the token
-    if not verify_access_token(request.token):
+    if not verify_access_token(data.token):
+        log_auth_failure(request, "invalid", data.token)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid access token",

@@ -182,16 +182,14 @@ When `ACCESS_TOKEN` is empty, the application allows all requests without authen
 For production deployment with access control:
 
 ```bash
-# In .env file - set ACCESS_TOKEN to any secure string
-ACCESS_TOKEN=your-secure-token-here-make-it-long-and-random
+# In .env file - a value nobody can guess, from: openssl rand -hex 32
+ACCESS_TOKEN=
 ```
 
-**Example secure tokens:**
-```bash
-ACCESS_TOKEN=VoiceVault2025-prod-token-x8k9m2n4p7q1
-ACCESS_TOKEN=hackathon-demo-access-2025-secure-key
-ACCESS_TOKEN=enterprise-voice-vault-access-token-2025
-```
+The API refuses to start with an example token from this documentation and warns
+about one with fewer than 20 characters. Failed logins are logged
+(`authentication_failed`, with the client address and `X-Forwarded-For`), but not
+limited: every request checks the token, so its length is what protects it.
 
 ## Usage
 
@@ -204,7 +202,7 @@ ACCESS_TOKEN=enterprise-voice-vault-access-token-2025
 
 ### For Administrators
 
-1. **Generate a secure token** - Create a long, random string
+1. **Generate a secure token** - `openssl rand -hex 32`
 2. **Set environment variable** - Add `ACCESS_TOKEN=your-token` to .env
 3. **Restart application** - Restart containers to apply changes
 4. **Share token** - Provide token to authorized users
@@ -258,7 +256,7 @@ echo "voicevault-$(date +%Y)-$(openssl rand -hex 16)"
 ### Environment Security
 ```bash
 # ✅ Good - environment variable
-ACCESS_TOKEN=secure-token-here
+ACCESS_TOKEN=<output of openssl rand -hex 32>
 
 # ❌ Bad - never commit tokens to code
 # ACCESS_TOKEN=hardcoded-token
