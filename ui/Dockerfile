@@ -1,5 +1,8 @@
 # Build stage
-FROM node:18-alpine AS build
+# Same Node version as .github/workflows/ui-tests.yml; vite 7 needs 20.19+ or 22.12+
+# On the platform of the build machine: the result is the same static files for every
+# platform, and Node 22 hangs when arm64 is emulated.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 
 WORKDIR /app
 
@@ -7,7 +10,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies
-RUN npm install
+RUN npm ci
 
 # Copy source code
 COPY . .
