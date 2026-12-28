@@ -20,9 +20,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
-import ipaddress
 import json
-import socket
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -33,6 +31,13 @@ import httpx
 from loguru import logger
 
 from app.core.config import settings
+from app.services.public_network import (
+    AddressRefused,
+    Resolver,
+    Target,
+    checked_targets,
+    resolve_host,
+)
 
 # Seconds to wait before the second, third and fourth attempt
 RETRY_DELAYS = (10, 60, 300)
@@ -41,9 +46,6 @@ TIMEOUT_SECONDS = 10
 RETRY_STATUSES = {408, 425, 429}
 SECRET_PREFIX = "whsec_"
 USER_AGENT = "VoiceVault-Callback"
-
-IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
-Resolver = Callable[[str, int], Awaitable[list[IPAddress]]]
 
 
 class CallbackRefused(Exception):
@@ -57,18 +59,6 @@ def sign(secret: str, message_id: str, timestamp: str, body: bytes) -> str:
     signed = f"{message_id}.{timestamp}.".encode() + body
     digest = hmac.new(key, signed, hashlib.sha256).digest()
     return "v1," + base64.b64encode(digest).decode()
-
-
-def is_public_address(address: IPAddress) -> bool:
-    if address.version == 6 and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_global and not address.is_multicast
-
-
-async def resolve_host(host: str, port: int) -> list[IPAddress]:
-    loop = asyncio.get_running_loop()
-    infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    return list(dict.fromkeys(ipaddress.ip_address(info[4][0]) for info in infos))
 
 
 def _value(field: Any) -> Any:
@@ -261,51 +251,17 @@ class CallbackDispatcher:
                     if position == len(targets):
                         raise
 
-    async def _targets(
-        self,
-        raw_url: str,
-    ) -> list[tuple[httpx.URL, dict[str, str], dict[str, Any]]]:
-        """The URLs to try in order, with the Host header and TLS name each needs.
-
-        One per checked address: pinning bypasses the HTTP client's own
-        fallback across the addresses of a name.
-        """
-
+    async def _targets(self, raw_url: str) -> list[Target]:
         try:
-            url = httpx.URL(raw_url)
-        except Exception:
-            raise CallbackRefused("the callback URL is not valid") from None
-        if url.scheme not in ("http", "https") or not url.raw_host:
-            raise CallbackRefused("the callback URL must be an http or https URL")
-        if settings.callback_allow_private_networks:
-            return [(url, {}, {})]
-
-        host = url.raw_host.decode("ascii")
-        try:
-            addresses = [ipaddress.ip_address(url.host)]
-        except ValueError:
-            port = url.port or (443 if url.scheme == "https" else 80)
-            # gaierror is an OSError: the caller retries it like a network error
-            addresses = await self._resolver(host, port)
-            if not addresses:
-                raise OSError(f"{host} did not resolve") from None
-        for address in addresses:
-            if not is_public_address(address):
-                raise CallbackRefused(
-                    f"{host} resolves to {address}, which is not a public address "
-                    "(CALLBACK_ALLOW_PRIVATE_NETWORKS=true allows it)",
-                )
-        if str(addresses[0]) == url.host:
-            return [(url, {}, {})]
-        extensions = {"sni_hostname": host} if url.scheme == "https" else {}
-        return [
-            (
-                url.copy_with(host=str(address)),
-                {"Host": url.netloc.decode("ascii")},
-                extensions,
+            return await checked_targets(
+                raw_url,
+                self._resolver,
+                allow_private=settings.callback_allow_private_networks,
             )
-            for address in addresses
-        ]
+        except AddressRefused as exc:
+            raise CallbackRefused(
+                f"{exc} (CALLBACK_ALLOW_PRIVATE_NETWORKS=true allows private networks)",
+            ) from None
 
 
 callbacks = CallbackDispatcher()
