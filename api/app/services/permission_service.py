@@ -53,6 +53,15 @@ class Effective:
             frozenset(),
         )
 
+    def in_scope(self, project_id: UUID | None) -> bool:
+        """False for a project outside those a token is limited to."""
+
+        return (
+            project_id is None
+            or self.project_filter is None
+            or project_id in self.project_filter
+        )
+
     def projects_with(self, cap: Capability) -> set | None:
         """Projects where cap holds; None means every project (and personal)."""
 

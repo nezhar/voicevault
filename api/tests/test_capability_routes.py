@@ -204,6 +204,62 @@ class TokenCapabilityTests(CapabilityRouteTestCase):
         titles = [e["title"] for e in client.get("/api/entries/").json()["entries"]]
         self.assertEqual(titles, ["Team entry"])
 
+    def test_project_limited_token_does_not_see_other_projects(self):
+        with self.Session() as db:
+            other = Project(name="Secret", created_by=self.alice)
+            db.add(other)
+            db.flush()
+            for user_id in (self.alice, self.bob):
+                db.add(
+                    ProjectMember(
+                        project_id=other.id,
+                        user_id=user_id,
+                        role=ProjectRole.OWNER,
+                    ),
+                )
+            db.commit()
+            secret = f"/api/projects/{other.id}"
+        permissions = ["entries.view", "projects.manage"]
+        limited = self.pat_for(self.alice, permissions, [self.project])
+
+        names = [project["name"] for project in limited.get("/api/projects/").json()]
+        self.assertEqual(names, ["Team"])
+        self.assertEqual(
+            limited.get(f"/api/projects/{self.project}").status_code,
+            200,
+        )
+        for method, path in (
+            ("GET", secret),
+            ("GET", f"{secret}/preview"),
+            ("PUT", secret),
+            ("DELETE", secret),
+            ("DELETE", f"{secret}/members/{self.alice}"),
+            ("POST", f"{secret}/access-requests"),
+        ):
+            with self.subTest(method=method, path=path):
+                response = limited.request(method, path, json={"name": "x"})
+                self.assertEqual(response.status_code, 404)
+
+        unlimited = self.pat_for(self.alice, ["entries.view"])
+        self.assertEqual(len(unlimited.get("/api/projects/").json()), 2)
+        self.assertEqual(unlimited.get(secret).status_code, 200)
+
+    def test_a_token_needs_projects_manage_to_leave_a_project(self):
+        with self.Session() as db:
+            db.add(
+                ProjectMember(
+                    project_id=self.project,
+                    user_id=self.bob,
+                    role=ProjectRole.VIEWER,
+                ),
+            )
+            db.commit()
+        path = f"/api/projects/{self.project}/members/{self.bob}"
+
+        response = self.pat_for(self.bob, ["entries.view"]).delete(path)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client_for(self.bob).delete(path).status_code, 200)
+
     def test_create_pat_refuses_capabilities_the_owner_lacks(self):
         client = self.client_for(self.alice)
         response = client.post(

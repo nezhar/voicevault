@@ -1,5 +1,6 @@
 import re
 import secrets
+from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -43,6 +44,7 @@ def _set_auth_state(request: Request, method: str, pat=None) -> None:
     request.state.pat = pat
 
 
+_PROJECT_PATH = re.compile(r"/api/projects/([^/]+)")
 _TEMPLATE_PATTERNS: list[tuple[re.Pattern, str]] = []
 
 
@@ -65,6 +67,16 @@ def _route_path(request: Request) -> str | None:
         if pattern.match(path):
             return template
     return None
+
+
+def _path_project(path: str) -> UUID | None:
+    """The project a /api/projects/{project_id}... request is about."""
+
+    match = _PROJECT_PATH.match(path)
+    try:
+        return UUID(match.group(1)) if match else None
+    except ValueError:
+        return None  # the route answers 422
 
 
 def _enforce_pat_permission(request: Request, pat, user, db: Session) -> None:
@@ -93,6 +105,11 @@ def _enforce_pat_permission(request: Request, pat, user, db: Session) -> None:
     hidden_admin = path.startswith("/api/admin") and not owner.has(
         Capability.ADMIN_VIEW,
     )
+
+    # A token limited to some projects does not see that others exist, whatever the
+    # route asks for: reading, previewing or leaving a project needs no capability.
+    if not effective.in_scope(_path_project(path)):
+        raise HTTPException(status_code=404, detail="Project not found")
 
     if isinstance(rule, Capability):
         allowed = rule in token_capabilities(pat) and effective.anywhere(rule)
