@@ -1,5 +1,6 @@
 import json
 import sys
+import time
 from pathlib import Path
 from unittest import TestCase
 from uuid import UUID
@@ -187,6 +188,32 @@ class TranscriptLineTests(TestCase):
             [{"from": "", "to": ","}],
         )
         self.assertEqual(word_changes("same", "same"), [])
+
+    def test_word_changes_of_a_long_edit(self):
+        words = [f"word{number}" for number in range(1500)]
+        edited = [*words[:700], "changed", *words[701:]]
+        self.assertEqual(
+            word_changes(" ".join(words), " ".join(edited)),
+            [{"from": "word700", "to": "changed"}],
+        )
+
+    def test_word_changes_of_repeated_words_are_one_change(self):
+        # 10,000 characters, the longest line an edit may send; compared word by
+        # word this takes minutes
+        started = time.monotonic()
+        self.assertEqual(
+            word_changes(
+                "start " + "a b " * 2498 + "end",
+                "start " + "b b a " * 9 + "end",
+            ),
+            [{"from": ("a b " * 2498).strip(), "to": ("b b a " * 9).strip()}],
+        )
+        self.assertEqual(word_changes("a " * 5000, "a " * 5000), [])
+        self.assertEqual(
+            word_changes("a " * 5000, "a " * 4999),
+            [{"from": "a", "to": ""}],
+        )
+        self.assertLess(time.monotonic() - started, 1)
 
 
 class TranscriptEditRouteTests(UploadTestCase):
