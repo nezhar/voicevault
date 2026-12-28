@@ -289,6 +289,7 @@ class UploadLinkTests(UploadTestCase):
         self.assertEqual(info.status_code, 200)
         self.assertEqual(info.json()["title"], "Weekly sync")
         self.assertIn("mp3", info.json()["supported_formats"])
+        self.assertIn("opus", info.json()["supported_formats"])
         self.assertNotIn("token", info.json())
 
         response = self.put(link, content)
