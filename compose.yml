@@ -6,7 +6,7 @@ services:
     image: ${REGISTRY:-}voicevault-ui:${VERSION:-latest}
     pull_policy: missing
     ports:
-      - "${UI_PORT:-3000}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-3000}:80"
     environment:
       - API_URL=${API_URL:-http://api:8000}
       - NGINX_LISTEN=${NGINX_LISTEN:-80}
@@ -22,7 +22,7 @@ services:
     image: ${REGISTRY:-}voicevault-api:${VERSION:-latest}
     pull_policy: missing
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST:-db}:${POSTGRES_PORT:-5432}/${POSTGRES_DB}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
@@ -167,8 +167,8 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     ports:
-      - "${MINIO_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
@@ -190,7 +190,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s

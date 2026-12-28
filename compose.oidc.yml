@@ -20,6 +20,6 @@ services:
       KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./dev/keycloak-realm.json:/opt/keycloak/data/import/voicevault-realm.json:ro

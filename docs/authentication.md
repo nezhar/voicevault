@@ -175,7 +175,11 @@ For development or testing without authentication:
 ACCESS_TOKEN=
 ```
 
-When `ACCESS_TOKEN` is empty, the application allows all requests without authentication.
+When `ACCESS_TOKEN` is empty, the application allows all requests without authentication,
+and the API prints a warning at startup. So that a website open in your browser cannot use
+such an installation, requests are refused with `403` when they come from another origin or
+address the API by a public domain name that is not in `PUBLIC_BASE_URL` or
+`CORS_ORIGINS`. `localhost`, IP addresses and local names (`nas`, `nas.local`) work as is.
 
 ### Production Mode (With Authentication)
 

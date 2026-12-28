@@ -9,7 +9,7 @@ services:
     image: ${REGISTRY:-}voicevault-ui:${VERSION:-latest}
     pull_policy: missing
     ports:
-      - "${UI_PORT:-3000}:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-3000}:80"
     environment:
       - NODE_ENV=production
       - API_URL=${API_URL:-http://api:8000}
@@ -24,7 +24,7 @@ services:
     image: ${REGISTRY:-}voicevault-api:${VERSION:-latest}
     pull_policy: missing
     ports:
-      - "${API_PORT:-8000}:8000"
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
     environment:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT:-5432}/${POSTGRES_DB}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
